@@ -159,10 +159,12 @@ export function SkillWindow({
   id,
   onClose,
   teachingChat,
+  returnTo,
 }: {
   id: string | null;
   onClose: () => void;
   teachingChat?: string;
+  returnTo?: React.RefObject<HTMLElement | null>;
 }) {
   const skill = useOp(
     "skills.get",
@@ -177,6 +179,7 @@ export function SkillWindow({
   return (
     <Dialog
       open={Boolean(id)}
+      returnTo={returnTo}
       onOpenChange={(o) => !o && onClose()}
       title={mismatch ? t("Skill") : (skill.data?.name ?? t("Skill"))}
       width="lg"

@@ -248,6 +248,13 @@
 
 /* On a phone a window rises from the bottom. Its notes go above it, in the room it leaves at the top. */
 @media (width < 48rem) {
+  /* Radix keeps each previous sheet mounted to preserve the draft, scroll and
+     focus target. Paint only the current sheet and one scrim. Alerts stay above it. */
+  .anim-sheet[role="dialog"]:has(~ .anim-sheet[role="dialog"][data-state="open"]),
+  [data-sheet-backdrop]:has(~ [data-sheet-backdrop][data-state="open"]) {
+    visibility: hidden;
+    pointer-events: none;
+  }
   body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]) .toasts {
     top: calc(0.5rem + env(safe-area-inset-top));
     bottom: auto;

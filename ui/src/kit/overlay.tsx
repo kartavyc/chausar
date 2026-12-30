@@ -203,7 +203,7 @@ export function Dialog({
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
+        <D.Overlay data-sheet-backdrop="" className="anim-fade fixed inset-0 z-40 bg-scrim" />
         <D.Content
           onOpenAutoFocus={onOpenAutoFocus}
           onEscapeKeyDown={(event) => {
@@ -300,7 +300,7 @@ export function Sheet({
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="anim-fade fixed inset-0 z-40 bg-scrim" />
+        <D.Overlay data-sheet-backdrop="" className="anim-fade fixed inset-0 z-40 bg-scrim" />
         <D.Content
           onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}

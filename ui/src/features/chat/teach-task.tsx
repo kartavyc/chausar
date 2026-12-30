@@ -1,7 +1,7 @@
 /**
  * Teach from examples or reviewed action types on a live or recorded browser tab.
  */
-import { lazy, type RefObject, useState } from "react";
+import { lazy, type RefObject, useRef, useState } from "react";
 import { useCurrentServer, useHasAll, useOp, useWorkspace } from "@/engine";
 import { StockDemo } from "@/features/browser/stock-demo";
 import { SavedChecks } from "@/features/browser/stock-rehearsal";
@@ -220,17 +220,25 @@ export function TeachTask({
 }
 
 function ResumeLesson({ teacher }: { teacher: LessonTeacher }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [opened, open] = useState<string>();
   const session = useOp("skills.teaching_session", { id: teacher.agent.id }, { topics: ["conversations"] });
   const current = session.data;
   return (
     <>
       {current && !session.error && (
-        <Button className="justify-self-start" onClick={() => open(current.id)}>
+        <Button ref={trigger} className="justify-self-start" onClick={() => open(current.id)}>
           {t("Resume teaching")}
         </Button>
       )}
-      {opened && <TeachingDialog agent={teacher.agent} opened={opened} close={() => open(undefined)} />}
+      {opened && (
+        <TeachingDialog
+          returnTo={trigger}
+          agent={teacher.agent}
+          opened={opened}
+          close={() => open(undefined)}
+        />
+      )}
     </>
   );
 }

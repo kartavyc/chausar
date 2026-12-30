@@ -213,6 +213,18 @@ test("a live lesson becomes an editable AI draft in its own resumable chat", asy
   await teaching.getByRole("button", { name: "Review skill proposal" }).click();
   const proposal = page.getByRole("dialog", { name: "check-open-roles" });
   await expect(proposal).toContainText("When shortlisting jobs");
+  const visibleSheets = page.locator('[role="dialog"][data-state="open"]:visible');
+  await expect(visibleSheets).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  const reviewAgain = teaching.getByRole("button", { name: "Review skill proposal" });
+  await expect(reviewAgain).toBeFocused();
+  await expect(visibleSheets).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  const resume = page.getByRole("button", { name: "Resume teaching" });
+  await expect(resume).toBeFocused();
+  await resume.click();
+  await reviewAgain.click();
+  await expect(visibleSheets).toHaveCount(1);
   const current = (await session())!;
   expect(current.id).toBe(original);
   const skill = () => app.call("skills.get", { id: current.proposal_id }, ws) as Promise<Skill>;

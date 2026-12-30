@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, type RefObject, useRef, useState } from "react";
 import type { Agent } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -70,11 +70,14 @@ export function TeachingDialog({
   agent,
   opened,
   close,
+  returnTo,
 }: {
   agent: Agent;
   opened: string;
+  returnTo?: RefObject<HTMLElement | null>;
   close: () => void;
 }) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [proposal, review] = useState<string | null>(null);
   const session = useOp("skills.teaching_session", { id: agent.id }, { topics: ["conversations", "skills"] });
   const cancel = useAction("skills.cancel_teaching", {
@@ -120,6 +123,7 @@ export function TeachingDialog({
     <>
       <Dialog
         open
+        returnTo={returnTo}
         title={title}
         about={t("Describe the steps and checks in chat. Keep private details out of this workspace chat.")}
         width="lg"
@@ -129,7 +133,12 @@ export function TeachingDialog({
         actions={
           <>
             {pending && (
-              <Button kind="primary" disabled={cancel.isPending} onClick={() => review(pending)}>
+              <Button
+                ref={trigger}
+                kind="primary"
+                disabled={cancel.isPending}
+                onClick={() => review(pending)}
+              >
                 {t("Review skill proposal")}
               </Button>
             )}
@@ -188,7 +197,7 @@ export function TeachingDialog({
           <Waiting />
         )}
       </Dialog>
-      <SkillWindow id={proposal} teachingChat={opened} onClose={() => review(null)} />
+      <SkillWindow returnTo={trigger} id={proposal} teachingChat={opened} onClose={() => review(null)} />
     </>
   );
 }
