@@ -86,8 +86,16 @@ export type AccessChange = {
   kind: string;
   device: string;
   changed_by?: string | null;
+  identity?: AccessIdentity | null;
   prior?: AccessScope | null;
   granted?: AccessScope | null;
+};
+
+export type AccessIdentity = {
+  device_ref: string;
+  member?: string | null;
+  actor_ref?: string | null;
+  actor_member?: string | null;
 };
 
 export type AccessQuery = {
@@ -105,6 +113,10 @@ export type AccessScope = {
   role: Role;
   /** For agent edits, only the affected workspace. Otherwise None means every workspace. */
   rooms?: string[] | null;
+  /** Ordinary role and workspace changes, grouped into the one decision. */
+  workspace_levels?: WorkspaceLevelChange[];
+  /** Assigned names at the time of a custom role edit. Server history only. */
+  custom_roles?: string[] | null;
   /** Only in the granted scope of an agent edit recorded with level details. */
   agent_changes?: AgentAccessChanges | null;
 };
@@ -4813,6 +4825,8 @@ export type Detect = {
 };
 
 export type Device = {
+  /** Matches owner history for this exact pairing, including earlier names. */
+  history_ref?: string | null;
   id: string;
   /** Identifies the invitation that was redeemed. Never a code, key or credential. */
   pairing_id?: string | null;
@@ -7823,6 +7837,8 @@ export type InstanceApplied = {
 };
 
 export type InstanceApply = {
+  /** Only after reviewing the previous result for these bytes in this workspace. */
+  repeat?: boolean;
   file_id: string;
   seen: string;
   keys: string[];
@@ -7832,6 +7848,8 @@ export type InstanceApply = {
   include_settings: boolean;
   /** Separately opt in to server instructions and reply style. */
   include_guidance?: boolean;
+  /** Separately opt in to the default for new messages during a reply. */
+  include_delivery?: boolean;
 };
 
 export type InstanceExport = {
@@ -7841,6 +7859,8 @@ export type InstanceExport = {
   include_settings: boolean;
   /** Separately opt in to server instructions and reply style. */
   include_guidance?: boolean;
+  /** Separately opt in to the default for new messages during a reply. */
+  include_delivery?: boolean;
 };
 
 export type InstanceExported = {
@@ -7851,6 +7871,7 @@ export type InstanceExported = {
   skills: number;
   settings: string[];
   server_guidance?: InstanceGuidance | null;
+  join_reply?: boolean | null;
   skipped: number;
   routines?: InstanceRoutine[];
   skipped_routines?: number | null;
@@ -7862,12 +7883,16 @@ export type InstanceGuidance = {
 };
 
 export type InstancePreview = {
+  /** The last successful import of these exact bytes into this destination. */
+  previous?: InstanceApplied | null;
   seen: string;
   guidance_blocked: boolean;
+  delivery_blocked?: boolean;
   agents: InstanceAgent[];
   skills: string[];
   settings: string[];
   server_guidance?: InstanceGuidance | null;
+  join_reply?: boolean | null;
   skipped: number;
   routines?: InstanceRoutine[];
   skipped_routines?: number | null;
@@ -9752,6 +9777,12 @@ export type MatchReply = {
   id: string;
   /** The sequence it answers. Leave out when it answers none of them. */
   sequence_id?: string | null;
+};
+
+export type MatchTransferAuthor = {
+  seen: string;
+  author: string;
+  choice: TransferChoice;
 };
 
 export type Matched = {
@@ -21100,6 +21131,43 @@ export type Transcript = {
   project?: ContentProject | null;
 };
 
+export type TransferAuthor = {
+  key: string;
+  name: string;
+  messages: number;
+  tasks: string[];
+  unavailable: number;
+  assigned: number;
+  deferred: boolean;
+  matched?: string | null;
+  ended: boolean;
+};
+
+export type TransferCandidate = {
+  key: string;
+  name: string;
+  joined: number;
+};
+
+export type TransferChoice = {
+  action: "defer";
+} | {
+  action: "match";
+  key: string;
+};
+
+export type TransferTeam = {
+  seen: string;
+  agents: number;
+  files: number;
+  tasks: number;
+  messages: number;
+  paused_routines: string[];
+  held: boolean;
+  authors: TransferAuthor[];
+  candidates: TransferCandidate[];
+};
+
 export type Transition = {
   machine: string;
   entity_id: string;
@@ -23296,6 +23364,11 @@ export type WorkspaceInput = {
 };
 
 export type WorkspaceKind = "personal" | "business";
+
+export type WorkspaceLevelChange = {
+  workspace: string;
+  levels: AgentLevelChange[];
+};
 
 export type WorkspacePause = {
   workspace_id: string;
@@ -26356,6 +26429,8 @@ export interface Ops {
   "transfer.instance_export": { input: InstanceExport; output: InstanceExported };
   /** Review a server transfer (read) */
   "transfer.instance_preview": { input: FileInput; output: InstancePreview };
+  /** Match a teammate’s transferred work (admin) */
+  "transfer.match_author": { input: MatchTransferAuthor; output: TransferTeam };
   /** What travels with a workspace (read) */
   "transfer.plan": { input: Empty; output: PlanOut };
   /** Whether this data was put back from an older copy (read) */
@@ -26364,6 +26439,8 @@ export interface Ops {
   "transfer.release": { input: ReleaseInput; output: Released };
   /** Finish letting a workspace go (admin) */
   "transfer.released": { input: ReleasedInput; output: unknown };
+  /** Review teammates after a workspace move (read) */
+  "transfer.review_team": { input: Empty; output: TransferTeam | null };
   /** Switch on a workspace that is asleep (admin) */
   "transfer.wake": { input: WakeInput; output: WakeList };
   /** What would start in a workspace (read) */
