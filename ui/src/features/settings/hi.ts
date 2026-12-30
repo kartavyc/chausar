@@ -2,6 +2,7 @@ import { transferTeamHi } from "./transfer-team-hi";
 import { teamAdminHi } from "./team-admin-hi";
 import { googleAppsHi } from "./google-apps-hi";
 import { aiRecipientsHi } from "./ai-recipients-hi";
+import { aiParityPanelHi } from "./ai-parity-panel-hi";
 import { workspacePauseHi } from "./workspace-pause-hi";
 import { teamAuditHi } from "./team-audit-hi";
 import { teamAgentLimitsHi } from "./team-agent-limits-hi";
@@ -20,6 +21,7 @@ export const hi = {
   ...localEnginesHi,
   ...googleAppsHi,
   ...aiRecipientsHi,
+  ...aiParityPanelHi,
   ...serverProvisioningHi,
   ...workspacePauseHi,
   ...teamAdminHi,

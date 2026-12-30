@@ -5,7 +5,7 @@ use crate::backend::SignIn;
 use crate::fault;
 use crate::private::{Private, only_ours};
 use crate::process::Launch;
-use chausar_kernel::{Error, Result};
+use chausar_kernel::{Code, Error, Result};
 use std::path::Path;
 use std::time::Duration;
 
@@ -28,6 +28,34 @@ pub(super) fn executable(path: Option<&str>) -> Option<String> {
         return None;
     }
     Path::new(path).is_absolute().then(|| path.to_string())
+}
+
+/// True when running on a headless Linux/SSH host where Google's local browser
+/// loopback callback cannot be opened directly.
+pub fn is_headless_host() -> bool {
+    if std::env::var("CHAUSAR_FORCE_HEADLESS").ok().as_deref() == Some("1") {
+        return true;
+    }
+    if cfg!(target_os = "linux") {
+        let has_display = std::env::var("DISPLAY").ok().is_some_and(|v| !v.is_empty())
+            || std::env::var("WAYLAND_DISPLAY").ok().is_some_and(|v| !v.is_empty());
+        return !has_display;
+    }
+    false
+}
+
+/// Refuse browser-loopback sign-in clearly on headless servers.
+pub fn ensure_local_callback_available() -> Result<()> {
+    if is_headless_host() {
+        return Err(Error::new(
+            Code::NotAllowedNow,
+            "Antigravity CLI sign-in needs a local browser callback and cannot sign in on a headless server.",
+        )
+        .recovery(
+            "Sign in on a desktop computer with a browser, or use another AI provider on this server.",
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn session_meta() -> serde_json::Value {
@@ -140,6 +168,7 @@ impl Acp {
     }
 
     pub(super) async fn antigravity_login(&self) -> Result<SignIn> {
+        ensure_local_callback_available()?;
         let program = self.program().ok_or_else(|| self.missing())?.program;
         self.verify_antigravity(&program).await?;
         // Each attempt has a new private parent. The command can run once,

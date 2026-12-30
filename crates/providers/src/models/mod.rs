@@ -47,6 +47,8 @@ pub enum Kind {
     OpenRouter,
     Anthropic,
     Gemini,
+    DeepSeek,
+    Inception,
     Ollama,
     LmStudio,
     /// A custom server. Chat Completions is the default.
@@ -59,6 +61,8 @@ impl Kind {
             Kind::OpenRouter => "https://openrouter.ai/api/v1",
             Kind::Anthropic => "https://api.anthropic.com",
             Kind::Gemini => "https://generativelanguage.googleapis.com",
+            Kind::DeepSeek => "https://api.deepseek.com/v1",
+            Kind::Inception => "https://api.inceptionlabs.ai/v1",
             Kind::Ollama => "http://127.0.0.1:11434",
             Kind::LmStudio => "http://127.0.0.1:1234",
             Kind::Compatible => "",
@@ -71,6 +75,8 @@ impl Kind {
             Kind::OpenRouter => Some("https://openrouter.ai/keys"),
             Kind::Anthropic => Some("https://platform.claude.com/settings/keys"),
             Kind::Gemini => Some("https://aistudio.google.com/app/apikey"),
+            Kind::DeepSeek => Some("https://platform.deepseek.com/api_keys"),
+            Kind::Inception => Some("https://platform.inceptionlabs.ai/api-keys"),
             _ => None,
         }
     }
@@ -80,6 +86,7 @@ impl Kind {
             Kind::Anthropic => Box::new(anthropic::Anthropic::Native),
             Kind::Gemini => Box::new(gemini::Gemini),
             Kind::OpenRouter => Box::new(chat::Chat(Flavour::OpenRouter)),
+            Kind::DeepSeek | Kind::Inception => Box::new(chat::Chat(Flavour::Other)),
             Kind::Ollama => Box::new(chat::Chat(Flavour::Ollama)),
             Kind::LmStudio => Box::new(chat::Chat(Flavour::LmStudio)),
             Kind::Compatible => Box::new(chat::Chat(Flavour::Other)),

@@ -138,6 +138,8 @@ pub fn standard() -> Vec<Listed> {
         Listed::new("anthropic", "Anthropic", Key, Make::Api(Kind::Anthropic)),
         Listed::new("gemini", "Google Gemini", Key, Make::Api(Kind::Gemini)),
         Listed::new("openrouter", "OpenRouter", Key, Make::Api(Kind::OpenRouter)),
+        Listed::new("deepseek", "DeepSeek", Key, Make::Api(Kind::DeepSeek)),
+        Listed::new("inception", "Inception", Key, Make::Api(Kind::Inception)),
         Listed::new(opencode_go::ID, opencode_go::NAME, Key, Make::Go(opencode_go::BASE.into())),
         Listed::new("ollama", "Ollama", Local, Make::Api(Kind::Ollama)),
         Listed::new("lmstudio", "LM Studio", Local, Make::Api(Kind::LmStudio)),

@@ -138,7 +138,7 @@ export type AccountReplyFacts = {
   facts: string[];
 };
 
-export type AccountService = "openai" | "anthropic" | "gemini" | "openrouter";
+export type AccountService = "openai" | "anthropic" | "gemini" | "openrouter" | "deepseek" | "inception";
 
 export type AccountView = {
   id: string;
@@ -7517,6 +7517,14 @@ export type HelperScope = {
   offset: number;
 };
 
+/** Read-only discovery of the owner's existing Hermes Agent installation (never copies secrets). */
+export type HermesEnvironment = {
+  exists: boolean;
+  has_soul_md: boolean;
+  memory_files: number;
+  skills: string[];
+};
+
 export type HistoricalAuthor = {
   name: string;
   /** Order of first appearance among transferred writers in this chat only. */
@@ -9306,6 +9314,18 @@ export type ManagedPick = {
   connection: string;
   revision: number;
   offer: string;
+};
+
+export type ManagedProgramStatus = {
+  id: string;
+  name: string;
+  system_path?: string | null;
+  path_env?: string | null;
+  free_models: boolean;
+  sign_in_command?: string | null;
+  install_command?: string | null;
+  /** True for programs whose checksum-pinned copies are managed by Chausar itself. */
+  managed_downloads_supported: boolean;
 };
 
 export type ManagedReceipt = {
@@ -14019,6 +14039,22 @@ export type PlanUnsettled = {
   name: string;
 };
 
+export type PlanUsageQuery = {
+  id?: string | null;
+};
+
+export type PlanUsageRing = {
+  provider_id: string;
+  provider_name: string;
+  checked_at?: number | null;
+  next_paced_check_at?: number | null;
+  five_hour?: Limit | null;
+  weekly?: Limit | null;
+  limits: Limit[];
+  exhausted: boolean;
+  resets_at?: number | null;
+};
+
 export type PlanVersion = {
   version: number;
   why: string;
@@ -15938,6 +15974,10 @@ export type Refine = {
   candidate_id: string;
   /** What they want instead, in their words. */
   words: string;
+};
+
+export type RefreshPlanUsageInput = {
+  id: string;
 };
 
 /** An amount as minor units, or as text in the currency's own form (`2499.00`). */
@@ -17907,6 +17947,16 @@ export type Scan2 = {
   found: number;
   new: string[];
   cleared: number;
+};
+
+export type ScannedAcpAgent = {
+  id: string;
+  name: string;
+  found: boolean;
+  executable?: string | null;
+  path_env?: string | null;
+  free_models: boolean;
+  sign_in?: string | null;
 };
 
 export type ScenarioResult = {
@@ -26357,6 +26407,8 @@ export interface Ops {
   "providers.add": { input: Add; output: Provider };
   /** Let an AI provider work for this business (admin) */
   "providers.allow_work": { input: Work; output: Provider };
+  /** Check if local Antigravity sign-in is available (read) */
+  "providers.antigravity_callback_check": { input: Empty; output: boolean };
   /** Show the default AI provider (read) */
   "providers.choices": { input: Empty; output: Choices };
   /** Test a selected model and make it the usual AI (spend) */
@@ -26375,18 +26427,28 @@ export interface Ops {
   "providers.disconnect": { input: SavedConnection; output: Provider };
   /** Find local model servers (fetch) */
   "providers.find_local_servers": { input: Scan; output: LocalServer[] };
+  /** Inspect the local Hermes Agent setup (read) */
+  "providers.hermes_environment": { input: Empty; output: HermesEnvironment };
   /** Install a reviewed ACP program (admin) */
   "providers.install_acp": { input: InstallAcp; output: Provider };
   /** List AI providers (read) */
   "providers.list": { input: Empty; output: Provider[] };
+  /** Show local AI programs (read) */
+  "providers.managed_programs": { input: Empty; output: ManagedProgramStatus[] };
   /** Manage OpenCode copies on this Mac (admin) */
   "providers.opencode_program": { input: OpenCodeAction; output: OpenCodeProgram };
   /** Show OpenCode copies on this Mac (read) */
   "providers.opencode_status": { input: Empty; output: OpenCodeProgram | null };
+  /** Show plan usage rings across AI providers (read) */
+  "providers.plan_usage": { input: PlanUsageQuery; output: PlanUsageRing[] };
   /** Check for newly installed AI programs (fetch) */
   "providers.recheck": { input: Recheck; output: ProgramPresence[] };
+  /** Refresh plan usage rings (fetch) */
+  "providers.refresh_plan_usage": { input: RefreshPlanUsageInput; output: PlanUsageRing };
   /** Remove your own AI provider (admin) */
   "providers.remove": { input: SavedConnection; output: Done };
+  /** Scan this computer for installed ACP agents (read) */
+  "providers.scan_acp_agents": { input: Empty; output: ScannedAcpAgent[] };
   /** Choose the default AI provider (admin) */
   "providers.set_default": { input: DefaultPick; output: Choices };
   /** Choose what to use when the default fails (admin) */

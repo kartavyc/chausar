@@ -19,7 +19,7 @@ mod cell;
 mod cursor;
 mod grok;
 mod health;
-mod hermes;
+pub mod hermes;
 mod opencode;
 mod options;
 mod private_tools;

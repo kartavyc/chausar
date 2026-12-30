@@ -12,6 +12,8 @@ pub enum AccountService {
     Anthropic,
     Gemini,
     OpenRouter,
+    DeepSeek,
+    Inception,
 }
 
 impl AccountService {
@@ -21,6 +23,8 @@ impl AccountService {
             Self::Anthropic => Kind::Anthropic,
             Self::Gemini => Kind::Gemini,
             Self::OpenRouter => Kind::OpenRouter,
+            Self::DeepSeek => Kind::DeepSeek,
+            Self::Inception => Kind::Inception,
         }
     }
     pub fn label(self) -> &'static str {
@@ -29,6 +33,8 @@ impl AccountService {
             Self::Anthropic => "Anthropic",
             Self::Gemini => "Google Gemini",
             Self::OpenRouter => "OpenRouter",
+            Self::DeepSeek => "DeepSeek",
+            Self::Inception => "Inception",
         }
     }
 }

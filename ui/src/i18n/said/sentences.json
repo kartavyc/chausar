@@ -1845,6 +1845,10 @@
       "crate": "business"
     },
     {
+      "text": "Antigravity CLI sign-in needs a local browser callback and cannot sign in on a headless server.",
+      "crate": "providers"
+    },
+    {
       "text": "Anyone who has the link can see this page, without signing in, until you close the link. It keeps these numbers and does not update.",
       "crate": "dashboards"
     },
@@ -3719,6 +3723,10 @@
     {
       "text": "Check for private fields, links, markup or controls that use hidden values.",
       "crate": "agents"
+    },
+    {
+      "text": "Check if local Antigravity sign-in is available",
+      "crate": "providers"
     },
     {
       "text": "Check its customer, lines, currency and tax before billing again.",
@@ -9077,6 +9085,10 @@
       "crate": "computer"
     },
     {
+      "text": "Inspect the local Hermes Agent setup",
+      "crate": "providers"
+    },
+    {
       "text": "Instagram did not say which picture it made.",
       "crate": "connect"
     },
@@ -12413,6 +12425,10 @@
       "crate": "providers"
     },
     {
+      "text": "Only the host owner can inspect local AI programs.",
+      "crate": "providers"
+    },
+    {
       "text": "Only the host owner can look for local model servers.",
       "crate": "providers"
     },
@@ -12757,6 +12773,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Only the owner can read plan usage.",
+      "crate": "providers"
+    },
+    {
       "text": "Only the owner can read tool server output.",
       "crate": "connect"
     },
@@ -12767,6 +12787,10 @@
     {
       "text": "Only the owner can refresh calendar accounts.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can refresh plan usage.",
+      "crate": "providers"
     },
     {
       "text": "Only the owner can remove a dashboard with reports.",
@@ -15221,6 +15245,10 @@
       "crate": "connect"
     },
     {
+      "text": "Refresh plan usage rings",
+      "crate": "providers"
+    },
+    {
       "text": "Refresh private meeting reminders",
       "crate": "connect"
     },
@@ -17253,6 +17281,10 @@
       "crate": "agents"
     },
     {
+      "text": "Scan this computer for installed ACP agents",
+      "crate": "providers"
+    },
+    {
       "text": "Scenario test: answered by the playbook check, not by the owner.",
       "crate": "market"
     },
@@ -18197,6 +18229,14 @@
       "crate": "content"
     },
     {
+      "text": "Show local AI programs",
+      "crate": "providers"
+    },
+    {
+      "text": "Show plan usage rings across AI providers",
+      "crate": "providers"
+    },
+    {
       "text": "Show the answers to the owner (a person's step in the workflow) and store them from there.",
       "crate": "market"
     },
@@ -18283,6 +18323,10 @@
     {
       "text": "Sign in before checking this connection.",
       "crate": "connect"
+    },
+    {
+      "text": "Sign in on a desktop computer with a browser, or use another AI provider on this server.",
+      "crate": "providers"
     },
     {
       "text": "Sign in to Antigravity CLI on the computer running Chausar.",
@@ -25627,6 +25671,10 @@
     {
       "text": "This provider does not support job checks.",
       "crate": "content"
+    },
+    {
+      "text": "This provider does not track plan usage rings.",
+      "crate": "providers"
     },
     {
       "text": "This provider takes one request at a time. Set the quantity to one.",

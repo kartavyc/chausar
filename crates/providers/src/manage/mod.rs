@@ -11,6 +11,8 @@ mod opencode_program;
 mod ops;
 mod own;
 mod plan;
+mod plan_limits;
+mod program_manager;
 pub(crate) mod prompt_cache;
 mod rediscover;
 pub(crate) mod registry;
@@ -106,6 +108,8 @@ impl Module for Providers {
         codex_program::register(s, desk.clone());
         opencode_program::register(s, desk.clone());
         prompt_cache::register(s, desk.clone());
+        program_manager::register(s);
+        plan_limits::register(s, desk.clone());
         ops::register(s, desk);
     }
     async fn start(&self, k: &Kernel) -> Result<()> {

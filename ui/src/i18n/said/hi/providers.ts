@@ -298,4 +298,18 @@ export const hi: Words = {
   "{name} needs no addresses.": "{name} को किसी पते की ज़रूरत नहीं।",
   "{name} stopped before it finished.": "{name} पूरा होने से पहले रुक गया।",
   "{what} is not available from {name}.": "{what} {name} से उपलब्ध नहीं है।",
+  "Antigravity CLI sign-in needs a local browser callback and cannot sign in on a headless server.":
+    "Antigravity CLI साइन-इन के लिए स्थानीय ब्राउज़र कॉलबैक चाहिए और यह बिना स्क्रीन वाले सर्वर पर साइन इन नहीं कर सकता।",
+  "Check if local Antigravity sign-in is available": "जाँचें कि स्थानीय Antigravity साइन-इन उपलब्ध है या नहीं",
+  "Inspect the local Hermes Agent setup": "स्थानीय Hermes Agent सेटअप देखें",
+  "Only the owner can read plan usage.": "केवल मालिक योजना का उपयोग देख सकता है।",
+  "Only the owner can refresh plan usage.": "केवल मालिक योजना का उपयोग ताज़ा कर सकता है।",
+  "Refresh plan usage rings": "योजना उपयोग रिंग ताज़ा करें",
+  "Scan this computer for installed ACP agents": "इंस्टॉल किए गए ACP एजेंट के लिए यह कंप्यूटर जाँचें",
+  "Show plan usage rings across AI providers": "सभी AI प्रदाताओं के योजना उपयोग रिंग दिखाएँ",
+  "Sign in on a desktop computer with a browser, or use another AI provider on this server.":
+    "ब्राउज़र वाले डेस्कटॉप कंप्यूटर पर साइन इन करें, या इस सर्वर पर कोई दूसरा AI प्रदाता चुनें।",
+  "This provider does not track plan usage rings.": "यह प्रदाता योजना उपयोग रिंग ट्रैक नहीं करता।",
+  "Only the host owner can inspect local AI programs.": "केवल होस्ट मालिक स्थानीय AI प्रोग्राम देख सकता है।",
+  "Show local AI programs": "स्थानीय AI प्रोग्राम दिखाएँ",
 };

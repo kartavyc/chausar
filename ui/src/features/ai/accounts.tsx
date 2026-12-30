@@ -25,6 +25,8 @@ const services: Record<AccountService, string> = {
   anthropic: "Anthropic",
   gemini: "Google Gemini",
   openrouter: "OpenRouter",
+  deepseek: "DeepSeek",
+  inception: "Inception",
 };
 
 export function ScopeNote() {
@@ -178,7 +180,12 @@ export function AddAccount({
           <Select
             value={service}
             options={[
-              ...Object.entries(services).map(([value, label]) => ({ value, label })),
+              ...Object.entries(services)
+                .filter(
+                  ([value]) =>
+                    (value !== "deepseek" && value !== "inception") || list?.some((p) => p.id === value),
+                )
+                .map(([value, label]) => ({ value, label })),
               ...(supported ? [{ value: "codex", label: t("Codex with ChatGPT") }] : []),
             ]}
             disabled={pending}

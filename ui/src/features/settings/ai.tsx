@@ -1,4 +1,5 @@
 import { usageAccounts } from "./usage-accounts";
+import { AiProgramChecks } from "./ai-parity-panel";
 import { SettingTarget } from "./target";
 import { AutomaticReview } from "./automatic-review";
 import { Plus, Search, UserRoundPlus } from "lucide-react";
@@ -273,6 +274,7 @@ function Connections() {
               }}
             />
           )}
+          {may && pc.here && <AiProgramChecks />}
         </>
       )}
     </Load>
