@@ -27,8 +27,10 @@ import {
 import { useOwner } from "@/shell/role";
 import { reportOf } from "./report-data";
 import { StarterChoices } from "./report-requests";
+import { ReportCalendar, CalendarNotice, useReportCalendar } from "./report-calendar";
 import { ReportInbox, useReportInbox, withInbox } from "./report-inbox";
 import { ReviewMoney, useMoneyCheck } from "./report-money";
+import { useResearchCheck } from "./report-research";
 import { ReportBuilder } from "./report-builder";
 import { outlineFor, workspaceDay, type Notes, type Topic } from "./report-starters";
 import { ReportDetails, SourceChanges } from "./report-changes";
@@ -148,16 +150,34 @@ export function ReportEditor({
   // Keep the exact text reviewed, even if the workspace time zone changes while the preview is open.
   const inbox = useReportInbox();
   const money = useMoneyCheck();
-  const body = withInbox(outline?.body ?? manual, inbox.selected);
+  const research = useResearchCheck(outline?.topic === "research" ? outline.notes.records : undefined);
+  const [error, fail] = useState<EngineError>();
+  const calendar = useReportCalendar(withInbox(outline?.body ?? manual, inbox.selected), () =>
+    fail(undefined),
+  );
+  const { body } = calendar;
+  const checked = !!calendar.check || !!inbox.selected.length || !!money.item;
+  const content = { format, body, ...(calendar.check && { calendar: calendar.check }) };
+  const editText = (value: string) => {
+    fail(undefined);
+    pick(undefined);
+    inbox.set([]);
+    inbox.show(false);
+    calendar.set([]);
+    calendar.choose(undefined);
+    if (money.item && value.split(money.item.text).length !== 2) money.track();
+    write(value);
+  };
   // The first entry locks the choice so a new outline can't erase the owner's answers.
   const started = !!(
+    calendar.check ||
     inbox.selected.length ||
     outline?.notes.amounts ||
     outline?.notes.records?.length ||
     Object.values(outline?.notes.answers ?? {}).some(Boolean)
   );
   const [preview, review] = useState<ReportPreview>();
-  const [error, fail] = useState<EngineError>();
+  if (preview && calendar.stale) review(undefined);
   const [busy, setBusy] = useState(false);
   const call = useCall();
   const connected = useStatus().state === "online";
@@ -181,25 +201,30 @@ export function ReportEditor({
       close();
   };
   const next = async () => {
-    if (!connected || pending.current || invalid || stale) return;
+    if (!connected || pending.current || invalid || stale || calendar.stale || calendar.duplicate) return;
     const guard = new AbortController();
     pending.current = guard;
     setBusy(true);
     fail(undefined);
     try {
-      if (!(await inbox.verify()) || guard.signal.aborted || !(await money.verify(guard.signal))) {
+      if (
+        !(await inbox.verify()) ||
+        guard.signal.aborted ||
+        !(await money.verify(guard.signal)) ||
+        !(await research.verify(guard.signal))
+      ) {
         if (!guard.signal.aborted) review(undefined);
         return;
       }
       if (guard.signal.aborted) return;
       if (preview === undefined) {
-        const result = await call("dashboards.report_preview", { format, body }, guard.signal);
+        const result = await call("dashboards.report_preview", content, guard.signal);
         if (!guard.signal.aborted) review(result);
       } else {
         if (!dirty || !preview?.html) return;
         const board = await call(
           "dashboards.report_save",
-          { id: base.id, version: base.version, page: page?.id, title: title.trim(), format, body },
+          { id: base.id, version: base.version, page: page?.id, title: title.trim(), ...content },
           guard.signal,
         );
         if (guard.signal.aborted) return;
@@ -212,7 +237,11 @@ export function ReportEditor({
     } catch (e) {
       if (!guard.signal.aborted) {
         const issue = asError(e);
-        if (issue.code === "conflict") blocked(true);
+        if (issue.get("source") === "calendar") {
+          review(undefined);
+          await calendar.q.refetch();
+          if (!guard.signal.aborted) fail(issue);
+        } else if (issue.code === "conflict") blocked(true);
         else fail(issue);
       }
     } finally {
@@ -248,6 +277,8 @@ export function ReportEditor({
             disabled={
               !connected ||
               stale ||
+              calendar.stale ||
+              calendar.duplicate ||
               inbox.stale ||
               money.stale ||
               invalid ||
@@ -355,6 +386,7 @@ export function ReportEditor({
                 <StarterChoices
                   selected={outline?.topic}
                   choose={(topic) => {
+                    calendar.choose(undefined);
                     const next = startOutline(topic, timezone);
                     fail(undefined);
                     if (!title.trim() || title === outline?.title) rename(next.title);
@@ -367,6 +399,7 @@ export function ReportEditor({
               <ReportBuilder
                 key={outline.topic}
                 track={money.track}
+                research={research}
                 topic={outline.topic}
                 notes={outline.notes}
                 change={(notes) => {
@@ -397,7 +430,12 @@ export function ReportEditor({
                 />
               )}
             {format === "markdown" && connected && !stale && !busy && (
-              <ReportInbox inbox={inbox} original={outline ? undefined : manual} />
+              <>
+                {outline?.topic !== "research" && outline?.topic !== "figures" && (
+                  <ReportCalendar calendar={calendar} topic={outline?.topic} day={outline?.day} />
+                )}
+                <ReportInbox inbox={inbox} original={outline ? undefined : manual} />
+              </>
             )}
             <div className="flex flex-wrap items-end gap-3">
               <Field className="min-w-40 flex-1" label={t("Report title")}>
@@ -415,10 +453,14 @@ export function ReportEditor({
                 value={format}
                 options={[
                   { value: "markdown", label: "Markdown" },
-                  { value: "html", label: "HTML", disabled: !!inbox.selected.length || !!money.item },
+                  {
+                    value: "html",
+                    label: "HTML",
+                    disabled: checked,
+                  },
                 ]}
                 onChange={(value) => {
-                  if (!busy && !inbox.selected.length && !money.item) {
+                  if (!busy && !checked) {
                     fail(undefined);
                     choose(value);
                   }
@@ -430,11 +472,7 @@ export function ReportEditor({
                 {t("Use at most 120 characters for the title.")}
               </p>
             )}
-            {!!inbox.selected.length && (
-              <p className="text-sm text-fg2">
-                {t("Editing the source keeps these lines as text and stops Inbox checks.")}
-              </p>
-            )}
+            <CalendarNotice calendar={calendar} inbox={inbox} busy={busy} convert={() => editText(body)} />
             <Field
               label={t("Report source")}
               hint={
@@ -448,14 +486,8 @@ export function ReportEditor({
               <Textarea
                 disabled={busy}
                 value={body}
-                onChange={(e) => {
-                  fail(undefined);
-                  pick(undefined);
-                  inbox.set([]);
-                  inbox.show(false);
-                  if (money.item && e.target.value.split(money.item.text).length !== 2) money.track();
-                  write(e.target.value);
-                }}
+                readOnly={!!calendar.check}
+                onChange={(e) => editText(e.target.value)}
                 spellCheck={false}
                 className="min-h-48 font-mono text-sm leading-relaxed"
                 maxRows={16}

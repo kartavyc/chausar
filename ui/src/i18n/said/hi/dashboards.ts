@@ -2,6 +2,13 @@ import type { Words } from "../../said-match";
 
 /** What the dashboards crate says to the owner, in Hindi. */
 export const hi: Words = {
+  "Check calendar times for a report": "रिपोर्ट के लिए कैलेंडर में समय जाँचें",
+  "Check the selected calendar times again. Your report hasn’t changed.":
+    "कैलेंडर में चुने हुए समय फिर जाँचें। रिपोर्ट नहीं बदली है।",
+  "Choose one to five different calendar entries for a Markdown report.":
+    "Markdown रिपोर्ट के लिए कैलेंडर से एक से पाँच अलग-अलग कार्यक्रम चुनें।",
+  "Choose up to seven consecutive calendar days in this workspace.": "इस कार्यस्थान में लगातार सात दिन तक चुनें।",
+  "Only the owner can check calendar times for a report.": "सिर्फ़ मालिक ही रिपोर्ट के लिए कैलेंडर के समय जाँच सकते हैं।",
   "Review one-time field access": "एक बार फ़ील्ड बदलने की अनुमति की जाँच करें",
   "Change one-time field access": "एक बार फ़ील्ड बदलने की अनुमति बदलें",
   "Read fields shared with this device": "इस डिवाइस के साथ साझा की गई फ़ील्ड पढ़ें",

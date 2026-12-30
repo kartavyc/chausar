@@ -16,6 +16,7 @@ mod question;
 mod reader_state;
 mod records;
 pub mod render;
+mod report_calendar;
 mod report_html;
 mod reports;
 mod request;

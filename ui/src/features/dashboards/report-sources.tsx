@@ -7,6 +7,7 @@ import { t } from "@/i18n";
 import { Button, ErrorNote, Field, Input, SearchField, StateLabel, Waiting, full, money } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { useCan } from "@/shell/role";
+import { evidenceDate, researchCitation, researchLimit } from "./report-research";
 import { type Citation, type Topic, workspaceDay } from "./report-starters";
 
 const refresh = { topics: ["objects", "money", "privacy", "devices", "workspaces"], every: 60_000 };
@@ -197,7 +198,9 @@ function SourceRow({
     <button
       type="button"
       aria-pressed={!!selected}
-      disabled={refreshing}
+      disabled={
+        refreshing || (!selected && item.version !== undefined && picker.selected.length >= researchLimit)
+      }
       className="flex min-h-10 w-full items-center justify-between gap-3 border-b border-line py-2 text-left hover:bg-hover disabled:opacity-50"
       onClick={() => picker.toggle(item)}
     >
@@ -225,8 +228,8 @@ function Records({ title, query, picker }: { title: string; query: Query; picker
               (typeof r.fields.ends_at === "number" ? " – " + full(r.fields.ends_at, { timeZone }) : "")
             : r.type === "commitment" && typeof r.fields.due_on === "string"
               ? t("Due on {date}", { date: r.fields.due_on })
-              : r.type === "evidence" && typeof r.fields.captured_at === "number"
-                ? t("Captured on {date}", { date: full(r.fields.captured_at, { timeZone }) })
+              : r.type === "evidence"
+                ? evidenceDate(r, timeZone)
                 : t("Updated on {date}", { date: full(r.updated_at, { timeZone }) });
         const kind =
           r.type === "appointment"
@@ -237,7 +240,11 @@ function Records({ title, query, picker }: { title: string; query: Query; picker
         return (
           <SourceRow
             key={r.id}
-            item={{ key: r.id, text: [kind, name, when].join(" · ") }}
+            item={
+              r.type === "evidence"
+                ? researchCitation(r, timeZone)
+                : { key: r.id, text: [kind, name, when].join(" · ") }
+            }
             picker={picker}
             refreshing={q.isFetching}
             open={() => openPanel("entry", r.id)}

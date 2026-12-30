@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
-import { Field, Input } from "@/kit";
+import { Button, Field, Input } from "@/kit";
+import { ResearchReview, researchLimit, type useResearchCheck } from "./report-research";
 import { MoneySources, ReportSources, type MoneyEvidence } from "./report-sources";
 import { type Notes, type Topic, promptsFor } from "./report-starters";
 
@@ -8,11 +9,13 @@ export function ReportBuilder({
   notes,
   change,
   track,
+  research,
 }: {
   topic: Topic;
   notes: Notes;
   change: (next: Notes) => void;
   track: (item: MoneyEvidence) => void;
+  research: ReturnType<typeof useResearchCheck>;
 }) {
   const { records = [], answers = {}, amounts } = notes;
   return (
@@ -48,6 +51,26 @@ export function ReportBuilder({
               {t("Included in this draft · {n}", { n: records.length })}
             </p>
           )}
+          {topic === "research" && !!records.length && (
+            <>
+              <p className="text-fg2">
+                {records.length >= researchLimit
+                  ? t("Five sources included. Remove one to choose another.")
+                  : t(
+                      "We check the selected records before preview and save. Editing the full text stops these checks.",
+                    )}
+              </p>
+              <ResearchReview
+                check={research}
+                replace={(old, latest) =>
+                  change({
+                    ...notes,
+                    records: records.flatMap((row) => (row !== old ? [row] : latest ? [latest] : [])),
+                  })
+                }
+              />
+            </>
+          )}
         </>
       )}
       <details>
@@ -59,19 +82,23 @@ export function ReportBuilder({
         </p>
         <div className="mt-3 grid gap-3">
           {records.map(({ key, text }) => (
-            <Field
-              className="min-w-0 wrap-anywhere"
-              key={key}
-              label={t("Finding from {source}", { source: text })}
-              optional
-            >
-              <Input
-                value={notes.findings?.[key] ?? ""}
-                onChange={(event) =>
-                  change({ ...notes, findings: { ...notes.findings, [key]: event.target.value } })
-                }
-              />
-            </Field>
+            <div key={key} className="min-w-0 space-y-1 wrap-anywhere">
+              <Field label={t("Finding from {source}", { source: text })} optional>
+                <Input
+                  value={notes.findings?.[key] ?? ""}
+                  onChange={(event) =>
+                    change({ ...notes, findings: { ...notes.findings, [key]: event.target.value } })
+                  }
+                />
+              </Field>
+              <Button
+                size="sm"
+                kind="ghost"
+                onClick={() => change({ ...notes, records: records.filter((r) => r.key !== key) })}
+              >
+                {t("Remove source")}
+              </Button>
+            </div>
           ))}
           {promptsFor(topic, notes).prompts.map((heading) => (
             <Field key={heading} label={heading}>

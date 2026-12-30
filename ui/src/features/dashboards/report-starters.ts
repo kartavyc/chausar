@@ -97,7 +97,7 @@ export function requestFor(topic: Topic, day: string, zone: string) {
   ].join("\n\n");
 }
 
-export type Citation = { key: string; text: string };
+export type Citation = { key: string; text: string; version?: number };
 export type Notes = {
   amounts?: string;
   records?: Citation[];

@@ -3645,6 +3645,10 @@
       "crate": "server"
     },
     {
+      "text": "Check calendar times for a report",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check copies of the old service's records",
       "crate": "careers"
     },
@@ -4243,6 +4247,10 @@
     {
       "text": "Check the selected API action, its identifiers and the Send setting in Connections.",
       "crate": "connect"
+    },
+    {
+      "text": "Check the selected calendar times again. Your report hasn’t changed.",
+      "crate": "dashboards"
     },
     {
       "text": "Check the server address or tunnel before entering another code.",
@@ -5389,6 +5397,10 @@
       "crate": "careers"
     },
     {
+      "text": "Choose one to five different calendar entries for a Markdown report.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Choose one to four different picture sizes.",
       "crate": "content"
     },
@@ -5551,6 +5563,10 @@
     {
       "text": "Choose up to eight folders for this team chat.",
       "crate": "agents"
+    },
+    {
+      "text": "Choose up to seven consecutive calendar days in this workspace.",
+      "crate": "dashboards"
     },
     {
       "text": "Choose up to six current fields and a live record list with at most 100 rows.",
@@ -12427,6 +12443,10 @@
     {
       "text": "Only the owner can check a calendar booking.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner can check calendar times for a report.",
+      "crate": "dashboards"
     },
     {
       "text": "Only the owner can check sender verification.",

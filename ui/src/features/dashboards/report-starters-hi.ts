@@ -1,4 +1,44 @@
 export const reportStartersHi = {
+  "This saved source changed. Check your finding before using the new version.":
+    "सहेजा हुआ स्रोत बदल गया है। नया संस्करण चुनने से पहले अपना निष्कर्ष जाँचें।",
+  "Use updated source": "बदला हुआ स्रोत चुनें",
+  "This source is unavailable. Remove it or try previewing again.":
+    "यह स्रोत उपलब्ध नहीं है। इसे हटाएँ या फिर से पूर्वावलोकन देखें।",
+  "Five sources included. Remove one to choose another.": "पाँच स्रोत जुड़ गए हैं। दूसरा चुनने के लिए एक हटाएँ।",
+  "We check the selected records before preview and save. Editing the full text stops these checks.":
+    "पूर्वावलोकन और सहेजने से पहले चुने हुए रिकॉर्ड जाँचे जाते हैं। पूरा पाठ बदलने पर यह जाँच बंद हो जाएगी।",
+  "Remove source": "स्रोत हटाएँ",
+  "Check calendar times": "कैलेंडर में समय जाँचें",
+  "Calendar times": "कैलेंडर के समय",
+  "Overlaps another time in this list": "इसी समय सूची में एक और कार्यक्रम है",
+  "Refresh calendar times": "कैलेंडर के समय फिर देखें",
+  "Check up to seven days of timed events saved here. This doesn’t sync accounts or confirm attendance.":
+    "यहाँ सहेजे गए तय समय वाले कार्यक्रम सात दिन तक देखें। खातों से नई जानकारी नहीं मँगाई जाएगी। सूची से हाज़िरी की पुष्टि नहीं होती।",
+  "Only the date, time, time zone and your note go into the report. Event titles stay here.":
+    "रिपोर्ट में सिर्फ़ तारीख, समय, समय क्षेत्र और आपका नोट जुड़ेंगे। कार्यक्रम के नाम यहीं रहेंगे।",
+  "Choose one to seven days in order.": "एक से सात दिन तक की तारीखें क्रम में चुनें।",
+  "The workspace time zone changed. Refresh the calendar times.":
+    "कार्यस्थान का समय क्षेत्र बदल गया है। कैलेंडर के समय फिर देखें।",
+  "Only the first 100 events are shown. Choose fewer days to see later times.":
+    "पहले 100 कार्यक्रम दिख रहे हैं। आगे के समय देखने के लिए कम दिन चुनें।",
+  "This event changed. Review the new details and check your note.":
+    "कार्यक्रम बदल गया है। नई जानकारी देखें और अपना नोट जाँचें।",
+  "Use updated event": "बदला हुआ कार्यक्रम चुनें",
+  "This event is no longer listed for these dates. Remove it or refresh to check again.":
+    "इन तारीखों में यह कार्यक्रम अब नहीं दिख रहा है। इसे हटाएँ या सूची फिर देखें।",
+  "Note for readers": "पढ़ने वालों के लिए नोट",
+  "Add a line or replace a whole calendar line": "नई पंक्ति जोड़ें या कैलेंडर की पूरी पंक्ति बदलें",
+  "This line appears twice. Add a different note or replace the saved line.":
+    "यह पंक्ति दो बार है। अलग नोट लिखें या सहेजी हुई पंक्ति बदलें।",
+  "Remove the selected times to change dates.": "तारीखें बदलने के लिए चुने हुए समय हटाएँ।",
+  "Five events included. Remove one to choose another.": "पाँच कार्यक्रम जुड़ गए हैं। दूसरा चुनने के लिए एक हटाएँ।",
+  "Find an event or time": "कार्यक्रम या समय खोजें",
+  "No more matching times for these dates.": "इन तारीखों के लिए कोई और समय नहीं मिला।",
+  "Scheduled times": "तय समय",
+  "Include time": "समय जोड़ें",
+  "Change times and notes above. Editing the full text stops calendar and Inbox checks.":
+    "समय और नोट ऊपर बदलें। पूरा पाठ बदलने पर कैलेंडर और इनबॉक्स की जाँच बंद हो जाएगी।",
+  "Keep as text and stop checks": "सिर्फ़ पाठ रखें और जाँच बंद करें",
   "Reports and briefings": "रिपोर्ट और ज़रूरी जानकारी",
   "Business figures": "कारोबार के आँकड़े",
   "What should I look closer at?": "किस बात को ध्यान से देखना है?",

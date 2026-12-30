@@ -2,6 +2,7 @@
 //! move one intact, never create one with a claimed author or replace its body.
 use crate::{
     doc::{Doc, Layout, Page, Widget},
+    report_calendar::{self, ReportCalendarCheck},
     report_html,
     store::{self, Dashboard},
 };
@@ -15,6 +16,8 @@ use serde_json::{Value, json};
 struct ReportPreviewIn {
     format: String,
     body: String,
+    #[serde(default)]
+    calendar: Option<ReportCalendarCheck>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +29,8 @@ struct ReportSave {
     title: String,
     format: String,
     body: String,
+    #[serde(default)]
+    calendar: Option<ReportCalendarCheck>,
 }
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -113,7 +118,7 @@ fn writer(c: &Ctx) -> Result<()> {
     Ok(())
 }
 
-fn put(tx: &Tx, ws: &str, i: ReportSave) -> Result<Dashboard> {
+fn put(tx: &Tx, ws: &str, i: &ReportSave) -> Result<Dashboard> {
     let board = crate::reviewers::edit(tx, ws, &i.id)?;
     let idx = source(&board, i.version, i.page.as_deref(), tx.actor())?;
     let old = idx.map(|n| &board.pages[n]);
@@ -129,8 +134,8 @@ fn put(tx: &Tx, ws: &str, i: ReportSave) -> Result<Dashboard> {
             title,
             query: None,
             options: [
-                ("format".to_owned(), Value::String(i.format)),
-                ("body".to_owned(), Value::String(i.body)),
+                ("format".to_owned(), Value::String(i.format.clone())),
+                ("body".to_owned(), Value::String(i.body.clone())),
                 ("author".to_owned(), Value::String(author.to_owned())),
             ]
             .into_iter()
@@ -185,11 +190,14 @@ async fn shown(c: Ctx, v: Value) -> Result<Vec<Shown>> {
 }
 
 pub fn register(o: &mut Registry) {
+    report_calendar::register(o);
     o.add(Op::read("dashboards.report_preview","Preview a report page")
         .describe("Check up to 64 KiB of static html or markdown. Use headings, paragraphs, lists and tables. No scripts, links, images, forms or remote content. Nothing is saved."),
         |c:Ctx,i:ReportPreviewIn| async move {
             c.workspace()?;
-            report_html::preview(&i.format,&i.body)
+            let preview = report_html::preview(&i.format,&i.body)?;
+            if let Some(check) = i.calendar { check.verify(&c, &i.format, &i.body).await?; }
+            Ok(preview)
         });
     o.add(Op::write("dashboards.report_save","Save a report page")
         .describe("Add a workspace-visible report to an existing dashboard, or update your own report by page ID. Use dashboards.get for the latest version and dashboards.report_preview to check the exact body. Format is html or markdown. Shared snapshots include reports.")
@@ -199,7 +207,9 @@ pub fn register(o: &mut Registry) {
             let ws=c.workspace()?;
             title(&i.title)?;
             report_html::fragment(&i.format,&i.body)?;
-            c.write(|tx|crate::page_routine::made(&c,tx,ws,put(tx,ws,i)?))
+            report_calendar::save(&c,i.calendar.as_ref(),&i.format,&i.body, |tx| {
+                crate::page_routine::made(&c,tx,ws,put(tx,ws,&i)?)
+            }).await
         });
     o.add(Op::new(Effect::Delete,"dashboards.report_remove","Remove a report page").shows_or(shown)
         .describe("Remove a report by page ID from the current dashboard. Old versions and previously shared copies do not change."),
