@@ -43,6 +43,10 @@ async fn smtp_cmd(l: &mut Line, cmd: &str, want: u16, sent: bool) -> Result<Stri
             .data(json!({ "connector":"mail", "sent":false })),
         400..500 => Error::new(Code::Unavailable, "The SMTP server is busy. Try again later.")
             .data(json!({ "sent":false })),
+        550 | 551 | 553 if cmd.starts_with("RCPT TO:") => Error::invalid(
+            "The mail service rejected a recipient. Check the email addresses. Nothing was sent.",
+        )
+        .data(json!({ "sent":false })),
         _ => Error::invalid("The SMTP server refused the request. Check the outgoing mail settings.")
             .data(json!({ "sent":false })),
     })

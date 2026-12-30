@@ -125,6 +125,13 @@ test("a refused email stays in the outbox without trapping the next reply", asyn
     await expect.poll(outgoing).toMatchObject([{ text: original, delivery: "failed" }]);
     await expect(editor).toHaveValue("");
     await expect(page.getByText(original, { exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByText("The mail service rejected a recipient. Check the email addresses. Nothing was sent.", {
+          exact: true,
+        })
+        .first(),
+    ).toBeVisible();
     await page.screenshot({ path: info.outputPath("refused-email.png") });
     const updated = "We can also deliver on Saturday.";
     await editor.fill(updated);

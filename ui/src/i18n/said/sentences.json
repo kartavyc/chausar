@@ -21917,6 +21917,10 @@
       "crate": "connect"
     },
     {
+      "text": "The mail service rejected a recipient. Check the email addresses. Nothing was sent.",
+      "crate": "connect"
+    },
+    {
       "text": "The mailbox the messages went through keeps its own copies; it is the client's.",
       "crate": "market"
     },

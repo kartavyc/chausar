@@ -75,6 +75,8 @@ export const hi: Words = {
   "Use a mail server port from 1 to 65535.": "मेल सर्वर के लिए 1 से 65535 तक का पोर्ट चुनें।",
   "The SMTP server refused the sign-in.": "SMTP सर्वर ने साइन इन करने नहीं दिया।",
   "The SMTP server is busy. Try again later.": "SMTP सर्वर व्यस्त है। बाद में फिर कोशिश करें।",
+  "The mail service rejected a recipient. Check the email addresses. Nothing was sent.":
+    "मेल सेवा ने किसी एक पते पर ईमेल भेजने से मना कर दिया। ईमेल पते जाँचें। कुछ भी नहीं भेजा गया।",
   "The SMTP server refused the request. Check the outgoing mail settings.":
     "SMTP सर्वर ने अनुरोध अस्वीकार कर दिया। भेजे जाने वाले मेल की सेटिंग जाँचें।",
   "This SMTP server does not offer password sign-in.": "इस SMTP सर्वर पर पासवर्ड से साइन इन नहीं कर सकते।",
