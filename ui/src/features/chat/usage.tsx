@@ -194,11 +194,20 @@ export function ChatUsage({
                       row.percent != null &&
                       policy &&
                       row.percent >= policy.percent && (
-                        <p className="text-fg2">
-                          {chat.active.length
-                            ? t("Shortening waits for this reply and any approvals.")
-                            : t("At the automatic summary threshold.")}
-                        </p>
+                        <>
+                          <p className="text-fg2">
+                            {chat.active.length
+                              ? t("Shortening waits for this reply and any approvals.")
+                              : t("At the automatic summary threshold.")}
+                          </p>
+                          {chat.kind === "direct" && !chat.active.length && !chat.queued && row.session && (
+                            <p className="text-xs text-mute">
+                              {t(
+                                "While this chat is idle, Chausar can trim older replies locally for the next message. This uses no AI credits and keeps the full chat here.",
+                              )}
+                            </p>
+                          )}
+                        </>
                       )}
                   </div>
                 );

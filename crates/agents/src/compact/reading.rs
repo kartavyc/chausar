@@ -83,15 +83,15 @@ pub(super) fn usage(c: &Ctx, id: &str) -> Result<ConversationContext> {
                     continue;
                 }
                 found = true;
-                row.compact_next |= row.summary_limit.is_none() && saved.get::<_, bool>(2)?;
                 let u: Value = chausar_kernel::json_col(saved, "usage")?;
                 // Old rows lack a route. Keep their last report until a new turn
                 // or explicit choice replaces it. New rows require the same client.
-                if let Some(stamp) = u["reading_route"].as_str()
-                    && route.as_deref() != Some(stamp)
+                if u["reading_route"].as_str().is_some_and(|stamp| route.as_deref() != Some(stamp))
+                    || u["connection"].is_string() && u["connection"].as_str() != crate::session::destination(db, &saved_provider)?.as_deref()
                 {
                     break;
                 }
+                row.compact_next |= row.summary_limit.is_none() && saved.get::<_, bool>(2)?;
                 row.provider_id = Some(saved_provider);
                 if u["workspace_rules_revision"].as_i64().unwrap_or(0) == revision {
                     row.session = saved.get(3)?;

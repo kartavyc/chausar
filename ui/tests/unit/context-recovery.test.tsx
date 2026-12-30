@@ -156,3 +156,20 @@ it("marks the connection threshold and leaves the measured reading alone", () =>
   row.percent = null;
   expect(render()).not.toContain("% full");
 });
+
+it.each([
+  ["en", "This uses no AI credits"],
+  ["hi", "इसमें एआई क्रेडिट नहीं लगते"],
+] as const)("explains local preparation only for an idle session at its limit in %s", (language, hint) => {
+  prefs.set({ ...original, language });
+  const row = state.context.agents[0]!;
+  Object.assign(row, { session: true });
+  expect(render()).not.toContain(hint);
+  row.percent = 80;
+  expect(render()).toContain(hint);
+  row.compact_next = true;
+  expect(render()).not.toContain(hint);
+  row.compact_next = false;
+  Object.assign(row, { session: false });
+  expect(render()).not.toContain(hint);
+});

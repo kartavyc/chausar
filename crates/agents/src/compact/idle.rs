@@ -15,7 +15,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 pub(super) const BUSY: &str = "Wait for replies and queued messages before shortening this chat.";
-const CHANGED: &str = "The chat changed while it was being shortened. Try again.";
+pub(super) const CHANGED: &str = "The chat changed while it was being shortened. Try again.";
 
 // Over-budget work can resume with its existing tool results. It is not in
 // Conversation.active, but would prevent the summary being saved after billing.

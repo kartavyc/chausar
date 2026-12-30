@@ -411,6 +411,11 @@ impl Runtime for Acp {
         // Before it was ever started, promise little.
         self.able(&self.known().hello.unwrap_or_default())
     }
+    fn accepts_saved_session(&self) -> bool {
+        // An empty cache after restart says nothing about this saved session.
+        // The live handshake still decides whether to load it or replay history.
+        self.known().hello.as_ref().is_none_or(|hello| can(hello).sessions)
+    }
     fn unattributed_tool_steps(&self) -> bool {
         true
     }

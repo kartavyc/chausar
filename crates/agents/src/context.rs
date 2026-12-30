@@ -263,6 +263,8 @@ pub struct Session {
     pub used: u64,
     pub window: u64,
     pub reading_route: Option<String>,
+    pub(crate) connection: Option<String>,
+    pub(crate) shortening_run: Option<String>,
     /// The owner's one AI for every agent when it was last used, if there was one.
     pub(crate) required_ai: Option<chausar_providers::Choice>,
     pub compact_next: bool,
@@ -286,6 +288,8 @@ pub fn session(c: &Connection, conversation: &str, agent: &str, provider: &str) 
             Ok(Session {
                 id: r.get(0)?,
                 replay: None,
+                connection: u["connection"].as_str().map(str::to_owned),
+                shortening_run: u["shortening_run"].as_str().map(str::to_owned),
                 native_shortened: u["native_shortened"] == 1,
                 preferences: PromptPreferences {
                     commit_credit: u["commit_credit"].as_bool().unwrap_or(false),

@@ -547,6 +547,10 @@ impl Runtime for Claude {
     }
 
     async fn compact(&self, session: &str) -> Result<Option<String>> {
+        self.compact_on(session, None).await
+    }
+
+    async fn compact_on(&self, session: &str, model: Option<&str>) -> Result<Option<String>> {
         let (id, _) = split(session);
         if !ours(session) || !history::valid_id(id) {
             return Ok(None);
@@ -559,7 +563,7 @@ impl Runtime for Claude {
             transcript(id, self.home()).await.and_then(|t| place(&t)).unwrap_or_else(std::env::temp_dir);
         let mut req = TurnRequest {
             run_id: new_id("run"),
-            model: None,
+            model: model.filter(|m| *m != "default").map(str::to_owned),
             effort: None,
             system: String::new(),
             input: vec![],

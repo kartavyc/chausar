@@ -72,6 +72,11 @@ fn fixture() {
                 }
                 "thread/start" | "thread/resume" => {
                     if method == "thread/resume" {
+                        if p["sandbox"] == "read-only"
+                            && let Some(model) = p["model"].as_str()
+                        {
+                            writeln!(log, "shorten with {model}").unwrap();
+                        }
                         assert_eq!(p["threadId"], thread);
                         assert!(has("saved"));
                         if has("denied") {
@@ -235,8 +240,9 @@ async fn named_accounts_sleep_independently_and_recheck_the_login_before_resume_
     k.shutdown().await;
     let k = open(home).await;
     let resumed = resolve(&k, &id);
-    let shorter = resumed.compact(&first).await.unwrap().unwrap();
+    let shorter = resumed.compact_on(&first, Some("m")).await.unwrap().unwrap();
     assert_eq!(shorter, "shop@chausar#0");
+    assert_eq!(count(&b, "shorten with m"), 1);
     let end = resumed.turn(ask(work, "next", Some(&shorter)), collect().0).await.unwrap();
     assert_eq!(end.session.as_deref(), Some(first.as_str()));
     assert_eq!(count(&b, "input next"), 1);
@@ -381,5 +387,18 @@ async fn dropping_a_waiter_during_unsubscribe_does_not_strand_the_session() {
     assert_eq!(count(home, "thread/unsubscribe"), 2);
     assert_eq!(count(home, "thread/resume"), 1);
     assert_eq!(count(home, "initialize"), 1);
+    c.stop().await;
+}
+
+#[tokio::test]
+async fn a_different_model_on_resume_stops_before_the_compaction_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    fs::write(home.join("work"), "").unwrap();
+    let c = Codex::at(Some(program("account")), home.into());
+    let first = c.turn(ask(home, "one", None), collect().0).await.unwrap().session.unwrap();
+    assert!(c.compact_on(&first, Some("another")).await.is_err());
+    assert_eq!(count(home, "shorten with another"), 1);
+    assert_eq!(count(home, "thread/compact/start"), 0);
     c.stop().await;
 }

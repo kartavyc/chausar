@@ -559,7 +559,7 @@ async fn compact_requires_confirmation_for_the_resumed_session() {
     };
     for notice in [boundary.clone(), status("success")] {
         script(json!([notice]), json!({}));
-        let shorter = claude.compact(&session).await.unwrap().unwrap();
+        let shorter = claude.compact_on(&session, Some("opus")).await.unwrap().unwrap();
         assert_eq!(shorter, format!("{SESSION}@chausar#10625.500.42.22300"));
     }
     let heard: Value =
@@ -568,6 +568,7 @@ async fn compact_requires_confirmation_for_the_resumed_session() {
     let log = p.log(0);
     let args = log["args"].as_array().unwrap();
     let after = |flag: &str| &args[args.iter().position(|a| a == flag).unwrap() + 1];
+    assert_eq!(after("--model"), "opus");
     assert_eq!(after("--resume"), SESSION);
     assert_eq!(after("--tools"), "");
     assert!(!args.contains(&json!("--mcp-config")));

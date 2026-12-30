@@ -324,10 +324,109 @@ async fn an_unconfirmed_native_summary_never_triggers_a_second_charge_or_sends_t
     assert!(!run.to_string().contains(BODY));
     assert_eq!(d.brain.seen().len(), 2);
     assert_eq!(d.brain.compactions(), 1);
-    assert_eq!(stored(&d).0, session);
+    assert!(stored(&d).0.is_none());
+    assert!(
+        d.owner()
+            .read(|db| Ok(db
+                .prepare("SELECT 1 FROM agent_session_history WHERE session=?")?
+                .exists([session])?))
+            .unwrap()
+    );
     let d = desk(Some(d)).await;
     ask(&d, &chat, "What is undecided?").await;
+    let after = d.brain.last().unwrap();
+    assert!(after.session.is_none());
+    assert!(after.history.iter().any(|m| m.text.contains(CORRECTION)));
     assert_eq!(d.brain.compactions(), 1);
     assert_eq!(d.brain.seen().len(), 3);
     assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_medium_replies_save_space_together_without_crossing_a_reset_or_cutting_a_pin() {
+    let d = desk(None).await;
+    let chat = d.chat().await;
+    ask(&d, &chat, "Before the reset.").await;
+    d.ok("conversations.reset_context", json!({"id":chat})).await;
+    let medium = "blue silk ".repeat(300);
+    for n in 0..5 {
+        d.brain.then([answer(&format!("Option {n}. {medium}End {n}."))]);
+        ask(&d, &chat, &format!("Draft version {n}.")).await;
+    }
+    let replies = d.ok("messages.list", json!({"conversation_id":chat})).await;
+    d.ok("messages.pin", json!({"id":replies[0]["id"],"pinned":true})).await;
+    d.brain.uses(Usage { context_tokens: Some(17_000), context_window: Some(20_000), ..Default::default() });
+    ask(&d, &chat, CORRECTION).await;
+    d.clock.advance(MINUTE);
+    testkit::eventually("local plan saved", || stored(&d).1.is_some()).await;
+    d.brain.uses(Usage::default());
+    ask(&d, &chat, "What comes next?").await;
+    let turn = d.brain.last().unwrap();
+    assert!(turn.session.is_none());
+    let history = turn.history.iter().map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n");
+    assert!(!history.contains("Before the reset."));
+    assert_eq!(history.matches("Middle of earlier reply omitted").count(), 4);
+    assert!(history.contains(&format!("Option 4. {medium}End 4.")));
+    assert!(history.contains(CORRECTION));
+    assert_eq!(d.brain.compactions(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replacement_client_never_receives_the_old_session_or_its_prepared_cuts() {
+    let d = desk(None).await;
+    let chat = history(&d).await;
+    finish(&d).await;
+    assert!(stored(&d).1.is_some());
+    let other = Scripted::echo();
+    d.k.ext::<ProviderHub>().unwrap().add(PROVIDER, "Other", other.clone());
+    let reading = d.ok("conversations.context", json!({"id":chat})).await;
+    assert_eq!(reading["agents"][0]["session"], false);
+    ask(&d, &chat, "Review.").await;
+    let turn = other.last().unwrap();
+    assert!(turn.session.is_none());
+    assert!(turn.history.iter().any(|m| m.text.contains(CORRECTION)));
+    assert!(!turn.history.iter().any(|m| m.text.contains("Middle of earlier reply omitted")));
+    assert_eq!(other.compactions(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_worker_before_its_first_turn_keeps_the_pressure_reading_unclaimed() {
+    use chausar_agents::{agent, compact, context, run};
+
+    let d = desk(None).await;
+    let chat = history(&d).await;
+    let ctx = d.owner();
+    let hub = d.k.ext::<ProviderHub>().unwrap();
+    // Reproduce the gap between acquiring work and numbering either turn.
+    // The two completed fixtures have no scheduled workers to race this test.
+    let (run, agent, client, saved) = ctx
+        .write(|tx| {
+            assert_eq!(
+                tx.execute(
+                    "UPDATE runs SET state='working',turn=0,turn_open=0 WHERE conversation_id=?",
+                    [&chat],
+                )?,
+                2
+            );
+            let id: String =
+                tx.query_row("SELECT id FROM runs WHERE conversation_id=? LIMIT 1", [&chat], |r| r.get(0))?;
+            let run = run::get(tx, &id)?;
+            let agent = agent::get(tx, &run.agent_id)?;
+            let client = hub.resolve_in(tx, &run.workspace_id, &run.choice)?;
+            let saved = context::session(tx, &chat, &agent.id, &client.provider_id)?;
+            Ok((run, agent, client, saved))
+        })
+        .unwrap();
+    let waiting = compact::before_turn(&ctx, &run, &agent, &client, saved).await.unwrap();
+    assert_eq!(d.brain.compactions(), 0);
+    assert_eq!(waiting.used, 14_000);
+    assert_eq!(stored(&d).0, waiting.id);
+    ctx.write(|tx| {
+        tx.execute("UPDATE runs SET state='done' WHERE conversation_id=? AND id<>?", [&chat, &run.id])?;
+        Ok(())
+    })
+    .unwrap();
+    compact::before_turn(&ctx, &run, &agent, &client, waiting).await.unwrap();
+    assert_eq!(d.brain.compactions(), 1);
+    assert_eq!(d.brain.seen().len(), 2);
 }

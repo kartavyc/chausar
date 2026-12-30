@@ -86,6 +86,7 @@ struct Turn<'a> {
     unclassified_tool_stream: bool,
     provider_session: Option<String>,
     origin: session::Origin,
+    connection: Option<String>,
     last_words: Option<String>,
     // A possible no-update marker stays out of chat until it becomes ordinary text.
     routine_text: HashMap<String, Option<String>>,
@@ -277,18 +278,37 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             Ok(())
         })?;
     }
-    let mut s = k.db().read(|c| context::session(c, &run.conversation_id, &a.id, &r.provider_id))?;
+    let (mut s, connection) = k.db().read(|db| {
+        Ok((
+            context::session(db, &run.conversation_id, &a.id, &r.provider_id)?,
+            session::destination(db, &r.provider_id)?,
+        ))
+    })?;
     if run.reply_account.is_some() || excerpt.is_some() || isolated {
         s = Session::default();
     }
     if s.id.is_some()
-        && s.required_ai != a.required_ai
-        && s.reading_route.as_deref() != Some(compact::reading_route(&r).as_str())
+        && (s
+            .reading_route
+            .as_ref()
+            .map_or(s.required_ai != a.required_ai, |route| *route != compact::reading_route(&r))
+            || s.connection.is_some() && s.connection != connection)
     {
-        k.db().write(|tx| session::after_rule_change(tx, &run, &r.provider_id))?;
-        s = Session { compact_next: s.compact_next, ..Session::default() };
+        k.db().write(|tx| {
+            let current = context::session(tx, &run.conversation_id, &a.id, &r.provider_id)?;
+            if current.id != s.id || current.connection != s.connection || current.reading_route != s.reading_route {
+                return Err(super::pool::changed());
+            }
+            session::after_rule_change(tx, &run, &r.provider_id)?;
+            tx.execute(
+                "UPDATE agent_sessions SET compact_next=0 WHERE conversation_id=? AND agent_id=? AND provider_id=?",
+                params![run.conversation_id, a.id, r.provider_id],
+            )?;
+            Ok(())
+        })?;
+        s = Session::default();
     }
-    if !r.runtime.capabilities().sessions {
+    if !r.runtime.accepts_saved_session() {
         s.id = None;
     }
     // Native compaction and a separate summary cannot verify the live login.
@@ -351,6 +371,9 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
             if current.state.is_open() && !crate::access::run_is_allowed(tx, &current)? {
                 flow::stop(tx, &run.id, crate::access::ACCESS_CHANGED, false)?;
                 return Ok(None);
+            }
+            if connection != session::destination(tx, &r.provider_id)? {
+                return Err(super::pool::changed());
             }
             let opened = open(&ctx, tx, &run, &r, s)?;
             if let Some(Opened { run, session, .. }) = &opened {
@@ -559,6 +582,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
     })?;
     let mut t = Turn {
         origin,
+        connection,
         k,
         run,
         agent: a,
@@ -961,10 +985,11 @@ fn open(ctx: &Ctx, tx: &Tx, run: &Run, r: &Resolved, s: Session) -> Result<Optio
         // or from a turn that ran before we began tracking its memory scope.
         session::drop_all(tx, &run.conversation_id, Some(&a.id), Some(&r.provider_id))?;
         Session::default()
-    } else if s.id == now.id {
+    } else if s.id == now.id && s.connection == now.connection && s.reading_route == now.reading_route {
         s
     } else {
-        Session { id: now.id.clone().filter(|_| s.id.is_some()), ..Session::default() }
+        // A different binding has not passed this turn's ownership checks.
+        Session::default()
     };
     let s = compact::local::open(tx, run, r, s, &now)?;
     let mut inputs = context::undelivered(tx, &run.id)?;
@@ -1155,7 +1180,7 @@ impl Turn<'_> {
             && super::holds(tx, &self.run.id, self.run.turn)?
         {
             tx.execute(
-                "UPDATE agent_sessions SET usage=json_set(usage,'$.shared_memory_only',json(?1),'$.commit_credit',json(?6),'$.opening_plan',json(?7))
+                "UPDATE agent_sessions SET usage=json_set(usage,'$.shared_memory_only',json(?1),'$.commit_credit',json(?6),'$.opening_plan',json(?7),'$.connection',?8)
                  WHERE conversation_id=?2 AND agent_id=?3 AND provider_id=?4 AND session=?5",
                 params![
                     json!(told.shared_memory_only).to_string(),
@@ -1164,7 +1189,7 @@ impl Turn<'_> {
                     self.r.provider_id,
                     id,
                     json!(told.preferences.commit_credit).to_string(),
-                    json!(told.preferences.opening_plan).to_string()
+                    json!(told.preferences.opening_plan).to_string(), self.connection
                 ],
             )?;
         }

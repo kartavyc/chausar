@@ -333,52 +333,21 @@ async fn native(
     check: impl Fn(&Tx) -> Result<()>,
 ) -> Result<()> {
     let ws = job.workspace()?;
-    // An in-place request may still be running at the provider after a lost
-    // response or cancellation. Keep its copy on record, but fence off reuse
-    // until the provider confirms which session is safe to continue with.
-    let origin = job.write(|tx| {
+    let claim = job.write(|tx| {
         check(tx)?;
-        let detached = tx.execute(
-            "UPDATE agent_sessions SET session=NULL,usage=json_remove(usage,'$.context_tokens')
-             WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
-            params![request.chat, request.agent, client.provider_id, session, seen],
-        )?;
-        if detached != 1 {
-            return Err(Error::conflict(CHANGED));
-        }
-        crate::session::Origin::capture(tx, &client, Some((&request.chat, &request.agent, session)))
+        super::native::Claim::take(tx, &request.chat, &request.agent, &client, session, seen, &job.job.id)
     })?;
     let updated = tokio::select! {
         biased;
         _ = job.cancel.cancelled() => return Err(Error::new(Code::Cancelled, "Stopped.")),
-        result = client.runtime.compact(session) => result?,
+        result = client.runtime.compact_on(session, client.model.as_deref()) => result?,
     };
     let restored = job.write(|tx| {
-        if check(tx).is_ok()
-            && tx.execute(
-                "UPDATE agent_sessions SET session=?,updated_at=?,
-             usage=json_set(json_remove(usage,'$.prepared_replay'),'$.native_shortened',?)
-             WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session IS NULL AND seen_upto=?",
-                params![
-                    updated.as_deref().unwrap_or(session),
-                    tx.now,
-                    updated.is_some(),
-                    request.chat,
-                    request.agent,
-                    client.provider_id,
-                    seen
-                ],
-            )? == 1
-        {
-            if updated.is_some() {
-                compacted(tx, ws, request, job)?;
-            }
-            return Ok(true);
+        let restored = claim.restore(tx, ws, check(tx).is_ok(), updated.as_deref())?;
+        if restored && updated.is_some() {
+            compacted(tx, ws, request, job)?;
         }
-        if let Some(new) = updated.as_deref().filter(|new| *new != session) {
-            origin.leave(tx, ws, new, Some(&request.chat))?;
-        }
-        Ok(false)
+        Ok(restored)
     })?;
     if !restored {
         return Err(Error::conflict(CHANGED));

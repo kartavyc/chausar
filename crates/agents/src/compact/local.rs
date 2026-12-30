@@ -39,7 +39,27 @@ fn binding(db: &Connection, run: &Run, client: &Resolved, s: &Session) -> Result
     }
     let chat = conversation::in_workspace(db, &run.workspace_id, &run.conversation_id)?;
     let origin = Origin::capture(db, client, Some((&chat.id, &run.agent_id, id)))?;
-    let Some(account) = origin.verified(db)? else { return Ok(None) };
+    // ACP often has no account label. For a local transcript cut only,
+    // require the connection recorded at turn start, including its setup
+    // and sign-in revision. This never authorizes provider-side deletion.
+    let account = match origin.verified(db)? {
+        Some(account) => account,
+        None if client.runtime.unattributed_tool_steps() => {
+            let Some(current) = crate::session::destination(db, &client.provider_id)? else {
+                return Ok(None);
+            };
+            if s.connection.as_ref() != Some(&current)
+                || !db.prepare_cached(
+                    "SELECT 1 FROM providers WHERE id=? AND kind='program' AND coalesce(trim(account),'')=''
+                     AND coalesce(setup->>'$.client_id','')=?",
+                )?.exists(params![client.provider_id, client.client_id])?
+            {
+                return Ok(None);
+            }
+            current
+        }
+        None => return Ok(None),
+    };
     let values = json!([idle::revision(db, &chat, client)?, account, id, s.seen_upto, s.used, s.window]);
     Ok(Some(hex::encode(Sha256::digest(values.to_string()))))
 }
@@ -110,7 +130,7 @@ impl Source {
         }
         let Ok(client) = hub.resolve_in(db, ws, &run.choice) else { return Ok(None) };
         let s = context::session(db, id, &a.id, &client.provider_id)?;
-        Ok((client.runtime.capabilities().sessions && self.matches(db, run, &client, &s)?)
+        Ok((client.runtime.accepts_saved_session() && self.matches(db, run, &client, &s)?)
             .then_some((client, s)))
     }
 }
@@ -131,6 +151,8 @@ impl Replay {
             db.query_row("SELECT summary_upto,summary FROM conversations WHERE id=?", [id], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })?;
+        let floor = message::context_floor(db, id)?;
+        let (upto, summary) = if upto < floor { (floor, None) } else { (upto, summary) };
         // Bound decoding before loading any tool output or attachment metadata.
         if !db
             .prepare_cached(
@@ -168,9 +190,12 @@ impl Replay {
             }
             let text = context::history_text(db, m, mine, false, false);
             size += tokens(&text) + 16;
-            if mine && !m.pinned && m.run_id != last.run_id && tokens(&text) > 1_024 {
-                let start = text.floor_char_boundary(768);
-                let end = text.ceil_char_boundary(text.len() - 768);
+            // A long chat can consist entirely of medium-sized answers.
+            // Keep at least a quarter at either end for those shorter replies.
+            if mine && !m.pinned && m.run_id != last.run_id && tokens(&text) > 256 {
+                let edge = (text.len() / 4).min(768);
+                let start = text.ceil_char_boundary(edge);
+                let end = text.floor_char_boundary(text.len() - edge);
                 let saving = tokens(&text[start..end]).saturating_sub(tokens(OMITTED));
                 saved += saving;
                 size -= saving;
@@ -246,6 +271,13 @@ pub(crate) fn open(tx: &Tx, run: &Run, client: &Resolved, mut s: Session, now: &
     if let Some(plan) = s.replay.take()
         && usable(tx, run, client, now, &plan)?
     {
+        // Consume the plan with the turn number. Even a cancellation before
+        // the first provider event must not leave the same pressure armed.
+        tx.execute(
+            "UPDATE agent_sessions SET usage=json_remove(usage,'$.prepared_replay','$.context_tokens')
+             WHERE conversation_id=? AND agent_id=? AND provider_id=?",
+            params![run.conversation_id, run.agent_id, client.provider_id],
+        )?;
         return Ok(Session { replay: Some(plan), ..Session::default() });
     }
     Ok(s)
@@ -259,8 +291,9 @@ fn usable(db: &Connection, run: &Run, client: &Resolved, s: &Session, plan: &Rep
         && run.turn == 0
         && run.tried.is_empty()
         && s.id.is_some()
-        && client.runtime.capabilities().sessions
+        && client.runtime.accepts_saved_session()
         && plan.source.matches(db, run, client, s)?
+        && !super::another_turn(db, run)?
         && !super::needs_continuity(db, &run.conversation_id)?
         && !db
             .prepare_cached(

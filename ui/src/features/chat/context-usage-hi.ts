@@ -1,4 +1,6 @@
 export const contextUsageHi = {
+  "While this chat is idle, Chausar can trim older replies locally for the next message. This uses no AI credits and keeps the full chat here.":
+    "जब चैट में कोई काम नहीं चल रहा हो, तो Chausar अगले संदेश के लिए पुराने जवाबों को स्थानीय रूप से छोटा कर सकता है। इसमें एआई क्रेडिट नहीं लगते और पूरी चैट यहीं रहती है।",
   "A long message could take this chat past {percent}%. Send large requests in smaller parts.":
     "लंबा संदेश भेजने पर चैट {percent}% से आगे जा सकती है। लंबे अनुरोध को छोटे हिस्सों में भेजें।",
   "A reply reached its limit. Review the work before shortening this chat.":

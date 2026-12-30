@@ -69,8 +69,8 @@ impl Watch {
     }
     fn step(&mut self, status: &Value) {
         match status.as_str() {
-            Some("completed") => (self.done, self.failed) = (true, false),
-            Some("failed" | "cancelled") => self.failed = true,
+            Some("completed") if !self.failed => self.done = true,
+            Some("failed" | "cancelled") => (self.done, self.failed) = (false, true),
             _ => {}
         }
     }
@@ -237,7 +237,8 @@ mod tests {
         heard(&mut w, "mine", standard("completed"));
         assert!(w.confirmed());
         heard(&mut w, "mine", standard("failed"));
-        assert!(!w.confirmed());
+        heard(&mut w, "mine", notice("completed"));
+        assert!(!w.confirmed() && !w.done);
     }
 
     #[test]

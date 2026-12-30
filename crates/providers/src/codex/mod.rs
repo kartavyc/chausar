@@ -397,6 +397,10 @@ impl Runtime for Codex {
     }
 
     async fn compact(&self, session: &str) -> Result<Option<String>> {
+        self.compact_on(session, None).await
+    }
+
+    async fn compact_on(&self, session: &str, model: Option<&str>) -> Result<Option<String>> {
         if !ours(session) {
             return Ok(None); // not here to shorten: the next turn starts anew from our messages
         }
@@ -406,8 +410,14 @@ impl Runtime for Codex {
         self.check_login(&login.account, false)?;
         let dispatch = login.guard();
         let (mut guard, mut news) = Leave::follow(&s, thread)?;
-        let p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, false) });
+        let mut p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, false) });
+        if let Some(model) = model {
+            p["model"] = model.into();
+        }
         let resumed = s.call_guarded("thread/resume", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
+        if model.is_some_and(|want| resumed["model"] != want) {
+            return Err(fault::no_model(ID, NAME, model));
+        }
         if resumed["thread"]["id"] != thread {
             return Err(fault::stopped());
         }

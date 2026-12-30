@@ -23,6 +23,7 @@ mod experiments;
 pub(crate) mod history;
 mod idle;
 pub(crate) mod local;
+mod native;
 mod policy;
 mod reading;
 #[cfg(test)]
@@ -53,6 +54,14 @@ fn fits(budget: &Budget) -> bool {
 
 const BUDGET_NOTE: &str = "Automatic summaries are off because the AI cannot guarantee this work’s limits. A separate summary while the chat is idle can use AI credits.";
 
+fn another_turn(db: &rusqlite::Connection, run: &Run) -> Result<bool> {
+    Ok(db
+        .prepare_cached(
+            "SELECT 1 FROM runs WHERE conversation_id=? AND id<>? AND (turn_open OR state='working')",
+        )?
+        .exists(params![run.conversation_id, run.id])?)
+}
+
 fn fresh_run(c: &Ctx, tx: &Tx, prepared: &Run, client: &Resolved) -> Result<bool> {
     let current = run::get(tx, &prepared.id)?;
     Ok(!c.cancel.is_cancelled()
@@ -60,6 +69,7 @@ fn fresh_run(c: &Ctx, tx: &Tx, prepared: &Run, client: &Resolved) -> Result<bool
         && current.turn == 0
         && current.choice == prepared.choice
         && fits(&current.budget)
+        && !another_turn(tx, &current)?
         && !crate::plan::closed(tx, &current.agent_id, &current.id)?
         && !chausar_kernel::hold::is_held(tx, &current.workspace_id)?
         && crate::access::run_is_allowed(tx, &current)?
@@ -84,6 +94,11 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
     let policy = c.read(|db| policy::effective(db, &run.workspace_id, r))?;
     let measured = s.reading_route.as_deref() == Some(reading_route(r).as_str());
     let manual = s.compact_next;
+    // A cancelled or unconfirmed attempt may still be running in the
+    // provider. Use ordinary transcript replay until we have a new reading.
+    if !manual && s.shortening_run.is_some() {
+        return Ok(s);
+    }
     let mut pressure = measured && policy.at_pressure(s.used, s.window);
     if !manual
         && !pressure
@@ -112,17 +127,19 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         return Ok(s);
     }
     let automatic_policy = (!manual).then_some(policy);
+    let mut claim = None;
     let allowed = c.write(|tx| {
         if !fresh_run(c, tx, run, r)? || needs_continuity(tx, chat)?
             || !policy::still_applies(tx, &run.workspace_id, r, automatic_policy)?
         {
             return Ok(false);
         }
-        if s.id.is_some() || measured {
+        if manual || s.id.is_some() || measured {
             // A separate summary can invalidate a stateless reading too.
             let current = context::session(tx, chat, &a.id, &r.provider_id)?;
             if current.id != s.id || current.seen_upto != s.seen_upto || current.reading_route != s.reading_route
-                || current.used != s.used || current.window != s.window
+                || current.used != s.used || current.window != s.window || current.compact_next != manual
+                || current.shortening_run != s.shortening_run || current.connection != s.connection
             {
                 return Ok(false);
             }
@@ -130,8 +147,22 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         if !manual && measured && pressure && s.id.is_some() {
             s.replay = local::prepared(tx, run, r, &s)?;
         }
-        // Consume this request before dispatch. A later click is a new request.
-        if manual {
+        if s.replay.is_none() && let Some(id) = &s.id {
+            // Native compaction exposes no price or usage. Prefer a metered
+            // tool-free request for bounded work.
+            if (measured || s.reading_route.is_none()) && run.budget.tool_calls.is_none()
+                && r.runtime.capabilities().compact {
+                claim = Some(native::Claim::take(tx, chat, &a.id, r, id, s.seen_upto, &run.id)?);
+            } else {
+                // A standalone summary also consumes the pressure reading.
+                tx.execute(
+                    "UPDATE agent_sessions SET compact_next=0,
+                     usage=json_remove(usage,'$.context_tokens','$.prepared_replay')
+                     WHERE conversation_id=? AND agent_id=? AND provider_id=?",
+                    params![chat, a.id, r.provider_id],
+                )?;
+            }
+        } else if manual {
             tx.execute(
                 "UPDATE agent_sessions SET compact_next=0 WHERE conversation_id=? AND agent_id=? AND provider_id=?",
                 params![chat, a.id, r.provider_id],
@@ -143,35 +174,33 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         return Ok(s);
     }
     s.compact_next = false;
-    if let Some(id) = s.id.as_ref().filter(|_| measured || s.reading_route.is_none())
-        // Native compaction exposes no price or usage. Prefer the metered
-        // tool-free request for bounded work.
-        && run.budget.tool_calls.is_none()
-        && r.runtime.capabilities().compact
-    {
-        let origin = c.read(|db| crate::session::Origin::capture(db, r, Some((chat, &a.id, id))))?;
-        // Only Ok(None) means no native request was made. An error can mean
-        // the program accepted a paid request and lost its reply, or that
-        // this login may no longer see the chat. Never send a second summary.
+    if let (Some(claim), Some(id)) = (claim, &s.id) {
+        // Only Ok(None) means no model work was requested.
         let shortened = tokio::select! {
             biased;
-            _ = c.cancel.cancelled() => return Ok(s),
-            result = r.runtime.compact(id) => result.map_err(|e| Error { detail: None, ..e })?,
+            _ = c.cancel.cancelled() => return Ok(Session::default()),
+            result = r.runtime.compact_on(id, r.model.as_deref()) => result.map_err(|e| Error { detail: None, ..e })?,
         };
-        if let Some(new) = shortened {
-            c.write(|tx| {
-                let there = tx.execute(
-                    "UPDATE agent_sessions SET session=?, usage=json_set(json_remove(usage,'$.context_tokens','$.prepared_replay'),'$.native_shortened',1), updated_at=? WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
-                    params![new, tx.now, chat, a.id, r.provider_id, id, s.seen_upto],
-                )?;
-                if there == 0 {
-                    // Given up meanwhile, because something in it was deleted.
-                    origin.leave(tx, &run.workspace_id, &new, Some(chat))?;
-                } else {
-                    tx.emit(NewEvent::new(&run.workspace_id, "conversations", "context_compacted", chat, json!({})))?;
-                }
-                Ok(())
-            })?;
+        let restored = c.write(|tx| {
+            let current = fresh_run(c, tx, run, r)?
+                && !needs_continuity(tx, chat)?
+                && policy::still_applies(tx, &run.workspace_id, r, automatic_policy)?;
+            let restored = claim.restore(tx, &run.workspace_id, current, shortened.as_deref())?;
+            if restored && shortened.is_some() {
+                tx.emit(NewEvent::new(
+                    &run.workspace_id,
+                    "conversations",
+                    "context_compacted",
+                    chat,
+                    json!({}),
+                ))?;
+            }
+            Ok(restored)
+        })?;
+        if !restored {
+            return Err(Error::conflict(idle::CHANGED));
+        }
+        if shortened.is_some() {
             return c.read(|db| context::session(db, chat, &a.id, &r.provider_id));
         }
     }
@@ -420,7 +449,7 @@ async fn summarise(
             // Give up the active binding, keeping the provider copy on record
             // for privacy deletion and preserving a newer manual request.
             tx.execute(
-                "UPDATE agent_sessions SET session=NULL,seen_upto=0,usage=json_remove(usage,'$.context_tokens')
+                "UPDATE agent_sessions SET session=NULL,seen_upto=0,usage=json_remove(usage,'$.context_tokens','$.prepared_replay','$.shortening_run')
                  WHERE conversation_id=? AND agent_id=? AND provider_id=?",
                 params![chat, run.agent_id, client.provider_id],
             )?;

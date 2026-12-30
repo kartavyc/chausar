@@ -432,6 +432,11 @@ pub enum SessionRemoval {
 #[async_trait]
 pub trait Runtime: Send + Sync {
     fn capabilities(&self) -> Capabilities;
+    /// Can a stored session from an earlier engine process be offered to this
+    /// adapter? Some protocols only advertise resume during the next handshake.
+    fn accepts_saved_session(&self) -> bool {
+        self.capabilities().sessions
+    }
     /// Spelling of a short, registered Chausar tool in this runtime's prompt.
     /// Use this for concrete calls supplied alongside an attachment.
     fn prompt_tool(&self, operation: &str) -> String {
@@ -504,8 +509,12 @@ pub trait Runtime: Send + Sync {
     }
     /// Ask the runtime to shrink its own session. Returns the session to continue with.
     /// Return None only before asking for model work, when a separate summary is safe.
-    async fn compact(&self, session: &str) -> Result<Option<String>> {
-        Ok(Some(session.to_string()))
+    async fn compact(&self, _session: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    /// Retain the selected model when reopening a session to shorten it.
+    async fn compact_on(&self, session: &str, _model: Option<&str>) -> Result<Option<String>> {
+        self.compact(session).await
     }
     /// The conversation was deleted: remove the runtime's own copy of it too, where it keeps one.
     /// `false` means it has one and no way to delete it.
