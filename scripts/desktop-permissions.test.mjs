@@ -59,6 +59,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "finish_voice_model",
     "keep_awake",
     "local_engines",
+    "mcp_return",
     "notice_open_allowed",
     "notice_preferences",
     "open_privacy",
@@ -123,6 +124,20 @@ test("computer switches use only the calling desk and a focused local window", (
   assert.ok(desks.includes("return desk(&target)"));
   assert.ok(shell.includes("computer_windows::clear(window.app_handle(), window.label(), true)"));
   assert.ok(shell.includes("computer_windows::clear(window.app_handle(), window.label(), false)"));
+});
+
+test("a completed sign-in can return only to the visible desk that asked for it", () => {
+  const desks = read("src/computer_windows.rs");
+  const command = desks.match(/pub fn mcp_return\([\s\S]*?\n\}/)?.[0];
+  assert.ok(command);
+  assert.match(command, /^pub fn mcp_return\(window: WebviewWindow, action: String, request: String\) \{\s*if !desk\(&window\) \{\s*return;/);
+  assert.match(command, /if !window\.is_visible\(\)\.unwrap_or\(false\) \{\s*pending\.forget\(window\.label\(\)\);\s*return;/);
+  assert.ok(command.includes("pending.update(window.label(), &action, request, Instant::now())"));
+  assert.ok(command.includes("matches!(window.is_minimized(), Ok(false))"));
+  assert.ok(command.includes("!window.app_handle().webview_windows().values().any("));
+  assert.ok(command.includes("window.set_focus()"));
+  assert.ok(desks.includes("app.state::<Returns>().forget(label)"));
+  assert.ok(shell.includes("window.state::<computer_windows::Returns>().forget(window.label())"));
 });
 
 test("badge counts and recent agents are scoped to the reporting app window", () => {
