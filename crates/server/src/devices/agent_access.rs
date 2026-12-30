@@ -147,8 +147,15 @@ fn less(before: Option<&AgentScope>, after: Option<&AgentScope>) -> bool {
     }
 }
 
-pub(super) fn changed(c: &Ctx, tx: &Tx, id: &str, ws: &str, prior: Option<&AgentScope>) -> Result<()> {
-    changed_with_limit(c, tx, id, ws, prior, None)
+pub(super) fn changed(
+    c: &Ctx,
+    tx: &Tx,
+    id: &str,
+    ws: &str,
+    prior: Option<&AgentScope>,
+    roles: Vec<String>,
+) -> Result<()> {
+    apply_change(c, tx, id, ws, prior, history::Edit::Roles(roles))
 }
 
 pub(super) fn changed_with_limit(
@@ -157,7 +164,18 @@ pub(super) fn changed_with_limit(
     id: &str,
     ws: &str,
     prior: Option<&AgentScope>,
-    limit: Option<history::DeviceLimitChange>,
+    limit: history::DeviceLimitChange,
+) -> Result<()> {
+    apply_change(c, tx, id, ws, prior, history::Edit::Limit(limit))
+}
+
+fn apply_change(
+    c: &Ctx,
+    tx: &Tx,
+    id: &str,
+    ws: &str,
+    prior: Option<&AgentScope>,
+    edit: history::Edit,
 ) -> Result<()> {
     let granted = scope(tx, id, ws)?;
     if less(prior, granted.as_ref())
@@ -173,7 +191,7 @@ pub(super) fn changed_with_limit(
         super::team_admin::end(tx, id)?;
     }
     super::invites::cancel_sponsored(tx, id)?;
-    history::record(history::agents(tx, c, id, ws, prior, granted.as_ref(), limit));
+    history::record(history::agents(tx, c, id, ws, prior, granted.as_ref(), edit));
     tx.emit(NewEvent {
         workspace_id: None,
         topic: "devices".into(),
@@ -248,7 +266,7 @@ fn set(c: &Ctx, i: &SetAgents) -> Result<bool> {
         } else {
             history::DeviceLimitChange::Removed
         };
-        changed_with_limit(c, tx, &i.id, &i.workspace_id, prior.as_ref(), Some(limit))?;
+        changed_with_limit(c, tx, &i.id, &i.workspace_id, prior.as_ref(), limit)?;
         Ok(true)
     })
 }

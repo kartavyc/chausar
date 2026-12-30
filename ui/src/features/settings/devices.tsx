@@ -66,7 +66,7 @@ export function Devices() {
           title={t("Paired with this Chausar")}
           aside={
             <div className="flex flex-wrap gap-2">
-              <AccessHistory />
+              <AccessHistory devices={devices.error ? undefined : devices.data} />
               <Button icon={Plus} onClick={() => setAdding(true)}>
                 {t("Add a device")}
               </Button>
@@ -175,7 +175,13 @@ function DeviceRow({ d }: { d: Device }) {
         <>
           <Menu
             label={t("Change {name}", { name: d.name })}
-            trigger={<IconButton icon={Ellipsis} label={t("Change {name}", { name: d.name })} />}
+            trigger={
+              <IconButton
+                id={d.history_ref ? "paired-" + d.history_ref : undefined}
+                icon={Ellipsis}
+                label={t("Change {name}", { name: d.name })}
+              />
+            }
             items={[
               { label: t("Rename"), onSelect: () => setNaming(d.name) },
               ...(d.directory_managed

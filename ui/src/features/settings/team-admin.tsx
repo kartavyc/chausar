@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import type { AccessChange, AdminCandidate as Candidate } from "@/contracts";
+import type { AdminCandidate as Candidate } from "@/contracts";
 import { useCall, useCurrentServer, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useNarrow } from "@/shell/layout";
-import { Button, Dialog, Input, Section, Time, Waiting } from "@/kit";
-import { HistoryEntries, historyKinds } from "./access-history";
+import { Button, Dialog, Section, Time, Waiting } from "@/kit";
+import { HistoryFeed } from "./access-history";
 import {
   AdminScope,
   availableTargets,
@@ -25,7 +25,10 @@ export function TeamAdmin() {
   const status = useStatus();
   if (status.state !== "online" || me.error || !me.data) return <Waiting />;
   const host = me.data.host_owner === true;
-  if (!host && !me.data.may?.includes("team_access.limit")) {
+  if (
+    !host &&
+    (!me.data.may?.includes("team_access.limit") || !me.data.may.includes("team_access.history"))
+  ) {
     return <p>{t("Open this team on the owner’s computer to choose an admin.")}</p>;
   }
   return <Access key={JSON.stringify([server.id, workspace.id, me.data.device_id, host])} host={host} />;
@@ -37,7 +40,6 @@ function Access({ host }: { host: boolean }) {
   const Heading = narrow ? "h2" : "h3";
   const workspace = useWorkspace();
   const [review, setReview] = useState<Review | null>();
-  const [changes, setChanges] = useState<AccessChange[]>();
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -73,29 +75,23 @@ function Access({ host }: { host: boolean }) {
     choose(candidate);
   };
   const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState("");
   const refresh = () => {
     setReview(undefined);
-    setChanges(undefined);
     setError(false);
     choose(undefined);
     setAttempt((n) => n + 1);
   };
   useEffect(() => {
+    if (!host) return;
     const request = new AbortController();
     const load = async () => {
-      if (host) {
-        const result = await call("devices.review_team_admin", {}, request.signal);
-        if (request.signal.aborted) return;
-        if (result && result.workspace_id !== workspace.id) {
-          setError(true);
-          return;
-        }
-        setReview(result);
-        if (!result) return;
+      const result = await call("devices.review_team_admin", {}, request.signal);
+      if (request.signal.aborted) return;
+      if (result && result.workspace_id !== workspace.id) {
+        setError(true);
+        return;
       }
-      const rows = await call("team_access.history", {}, request.signal);
-      if (!request.signal.aborted) setChanges(rows);
+      setReview(result);
     };
     void load().catch(() => {
       if (!request.signal.aborted) setError(true);
@@ -246,7 +242,7 @@ function Access({ host }: { host: boolean }) {
                 )}
               </>
             )}
-            {changes ? (
+            {!host || review ? (
               <>
                 <Heading className="font-semibold">{t("Access history")}</Heading>
                 <p className="text-sm text-fg2">
@@ -254,19 +250,7 @@ function Access({ host }: { host: boolean }) {
                     "Up to 500 changes for confirmed team devices in this shared workspace, newest first. Earlier server records stay with the owner.",
                   )}
                 </p>
-                <Input
-                  type="search"
-                  aria-label={t("Search access history")}
-                  placeholder={t("Search access history")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-                <HistoryEntries
-                  changes={changes}
-                  kinds={historyKinds()}
-                  filter="all"
-                  term={search.trim().toLocaleLowerCase()}
-                />
+                <HistoryFeed key={attempt} team />
               </>
             ) : (
               <Waiting />

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HistoryEntries } from "@/features/settings/access-history";
+import { HistoryEntries, historyKinds } from "@/features/settings/access-history";
 import { t } from "@/i18n";
 import { prefs } from "@/kit/prefs";
 
@@ -113,5 +113,72 @@ describe.each([
       expect(html).not.toContain(hidden);
     }
     expect(render({ levels: [], new_agents_included: true })).toContain(included);
+  });
+});
+
+describe.each(["en", "hi"] as const)("access snapshots in %s", (language) => {
+  it("matches a device by its whole reference and searches both sides of the role edit", () => {
+    prefs.set({ ...original, language });
+    const base = { role: "member" as const, rooms: ["Desk"] };
+    const entry: Entry = {
+      seq: 6,
+      at: 150,
+      kind: "agents",
+      device: "Tablet",
+      changed_by: "Reception",
+      identity: {
+        member: "Nila",
+        device_ref: "123456-first",
+        actor_member: "Lee",
+        actor_ref: "987654-second",
+      },
+      prior: { ...base, custom_roles: ["Earlier shift"] },
+      granted: { ...base, custom_roles: ["New shift"], agent_changes: { levels: [] } },
+    };
+    const other = { ...entry, seq: 5, identity: { device_ref: "123456-other" }, device: "Other device" };
+    for (const term of ["earlier shift", "new shift", "nila", "lee", "987654", ""]) {
+      const html = renderToStaticMarkup(
+        <HistoryEntries
+          changes={[entry, other]}
+          kinds={historyKinds()}
+          filter="custom_roles"
+          term={term}
+          deviceRef="123456-first"
+        />,
+      );
+      expect(html).toContain(t("Custom roles changed"));
+      expect(html).toContain("Nila · Tablet · 123456");
+      expect(html).toContain("Lee · Reception · 987654");
+      expect(html).not.toContain("Other device");
+      expect(html).not.toContain("123456-first");
+      expect(html).not.toContain(t("Device limits changed"));
+    }
+  });
+
+  it("shows one ordinary role change under either filter with its effective levels", () => {
+    prefs.set({ ...original, language });
+    const entry: Entry = {
+      seq: 4,
+      at: 150,
+      kind: "role",
+      device: "Counter",
+      prior: { role: "viewer", rooms: null },
+      granted: {
+        role: "member",
+        rooms: null,
+        workspace_levels: [
+          { workspace: "Studio", levels: [{ name: "Orders", before: "view", after: "manage" }] },
+        ],
+      },
+    };
+    for (const filter of ["role", "agents"]) {
+      const html = renderToStaticMarkup(
+        <HistoryEntries changes={[entry]} kinds={historyKinds()} filter={filter} term="orders" />,
+      );
+      expect(html).toContain(t("Role changed"));
+      expect(html).toContain("Studio · Orders · " + t("Manage agent"));
+      expect(html).toContain(t("Read chats"));
+      expect(html).not.toContain(t("Access to existing agents stayed the same."));
+    }
   });
 });

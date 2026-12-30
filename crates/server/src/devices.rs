@@ -185,6 +185,9 @@ impl DeviceGate {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct Device {
+    /// Matches owner history for this exact pairing, including earlier names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_ref: Option<String>,
     pub id: String,
     /// Identifies the invitation that was redeemed. Never a code, key or credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,6 +306,7 @@ fn load(r: &chausar_kernel::rusqlite::Row) -> chausar_kernel::rusqlite::Result<D
     let seen = crate::teammates::seen(r.get::<_, Option<String>>("workspaces")?.as_deref());
     let owner = role == "owner";
     Ok(Device {
+        history_ref: None,
         pairing_id: None,
         directory_managed: r.get::<_, Option<String>>("scim_user")?.map(|_| true),
         team_room: r.get("team_room")?,
@@ -496,6 +500,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
             })?;
             for d in &mut list {
                 d.live = sessions.count(&d.id);
+                d.history_ref = Some(history::reference(&d.id));
             }
             Ok(list)
         }
@@ -612,7 +617,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
                         params![tx.now, i.id],
                     )?;
                     if n > 0 {
-                        history::record(history::removed(tx, &i.id, c.protected_device(), "removed"));
+                        history::record(history::removed(tx, &i.id, c.authenticated_device(), "removed"));
                         crate::account::disconnect(tx, &i.id)?;
                         tx.emit(chausar_kernel::NewEvent {
                             workspace_id: None,

@@ -3,7 +3,7 @@
 
 mod removal;
 
-use super::{Sessions, agent_access, chrome, owner_only};
+use super::{Sessions, agent_access, chrome, history, owner_only};
 use agent_access::Levels;
 use chausar_kernel::people::agents::{AgentLevel, AgentScope};
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, Row, params};
@@ -243,7 +243,8 @@ fn save(c: &Ctx, mut i: SaveCustomRole) -> Result<Vec<String>> {
             .into_iter()
             .map(|(device, _)| {
                 let scope = agent_access::scope(tx, &device, ws)?;
-                Ok((device, scope))
+                let roles = history::roles(tx, &device, ws)?;
+                Ok((device, scope, roles))
             })
             .collect::<Result<Vec<_>>>()?;
         tx.execute(
@@ -252,10 +253,22 @@ fn save(c: &Ctx, mut i: SaveCustomRole) -> Result<Vec<String>> {
         )?;
         roles_changed(tx, &id)?;
         let mut changed = vec![];
-        for (device, scope) in before {
+        for (device, scope, roles) in before {
             if scope != agent_access::scope(tx, &device, ws)? {
-                agent_access::changed(c, tx, &device, ws, scope.as_ref())?;
+                agent_access::changed(c, tx, &device, ws, scope.as_ref(), roles)?;
                 changed.push(device);
+            } else if prior.name != name
+                && crate::teammates::theirs(tx, &device)?.is_some_and(|t| t.contains(ws))
+            {
+                history::record(history::agents(
+                    tx,
+                    c,
+                    &device,
+                    ws,
+                    scope.as_ref(),
+                    scope.as_ref(),
+                    history::Edit::Roles(roles),
+                ));
             }
         }
         Ok(changed)
@@ -307,6 +320,7 @@ fn apply(c: &Ctx, i: &ApplyCustomRoles, legacy: bool) -> Result<bool> {
             }
         }
         let before = agent_access::scope(tx, device, ws)?;
+        let roles = history::roles(tx, device, ws)?;
         let had_assignment = current.is_some();
         let current = current.unwrap_or_default();
         let changed = current != chosen || (!had_assignment && !legacy);
@@ -337,7 +351,7 @@ fn apply(c: &Ctx, i: &ApplyCustomRoles, legacy: bool) -> Result<bool> {
             for id in current.symmetric_difference(&chosen) {
                 tx.execute("UPDATE device_custom_roles SET revision=revision+1 WHERE id=?", [id])?;
             }
-            agent_access::changed(c, tx, device, ws, before.as_ref())?;
+            agent_access::changed(c, tx, device, ws, before.as_ref(), roles)?;
         }
         Ok(changed)
     })

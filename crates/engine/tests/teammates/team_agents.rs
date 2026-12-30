@@ -430,3 +430,6 @@ async fn history_follows_saved_agent_levels_through_role_changes_and_workspace_r
 
 #[path = "team_admin.rs"]
 mod team_admin;
+
+#[path = "access_history.rs"]
+mod access_history;

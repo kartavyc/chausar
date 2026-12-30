@@ -1,22 +1,48 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import type { AccessChange, AccessScope } from "@/contracts";
-import { type EngineError, opQuery, useEngine, useHas, useWorkspace } from "@/engine";
+import { useEffect, useRef, useState } from "react";
+import type { AccessChange, AccessScope, AgentLevelChange, Device } from "@/contracts";
+import { useCall, useEngine, useHas, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
-import { Button, Dialog, Input, Load, Select, Time } from "@/kit";
+import { Button, Dialog, Input, Select, Waiting } from "@/kit";
+import { full } from "@/kit/format";
+import { useOwner } from "@/shell/role";
 import { agentLevelOptions } from "./device-agents";
 import { SettingTarget } from "./target";
 
-export function AccessHistory() {
+type DeviceList = { devices?: Device[] };
+
+export function AccessHistory({ devices }: DeviceList) {
   const available = useHas("devices.history");
+  const owner = useOwner();
+  const workspace = useWorkspace();
+  return available && owner ? <OwnerHistory key={workspace.id} devices={devices} /> : null;
+}
+
+function OwnerHistory({ devices }: DeviceList) {
   const [open, show] = useState(false);
-  if (!available) return null;
+  const returnTo = useRef<HTMLElement | null>(null);
+  const review = (device: Device) => {
+    // Only the exact pairing may receive focus, even after a rename.
+    returnTo.current = document.getElementById("paired-" + device.history_ref);
+    show(false);
+  };
   return (
     <>
       <SettingTarget name="access-history">
-        <Button onClick={() => show(true)}>{t("Access history")}</Button>
+        <Button
+          onClick={() => {
+            returnTo.current = null;
+            show(true);
+          }}
+        >
+          {t("Access history")}
+        </Button>
       </SettingTarget>
-      {open && <History close={() => show(false)} />}
+      {open && (
+        <Dialog open returnTo={returnTo} onOpenChange={show} title={t("Access history")} width="lg">
+          <p className="text-fg2">{t("The latest 500 changes on this server, newest first.")}</p>
+          <HistoryFeed devices={devices} review={review} />
+        </Dialog>
+      )}
     </>
   );
 }
@@ -26,7 +52,7 @@ function roleName(role: AccessScope["role"]) {
 }
 
 function describe(scope: AccessScope) {
-  const rooms = scope.rooms ? scope.rooms.join(", ") : t("Every workspace");
+  const rooms = scope.rooms ? scope.rooms.join(", ") || t("No workspace access") : t("Every workspace");
   return [roleName(scope.role), rooms].filter(Boolean).join(" · ");
 }
 
@@ -45,17 +71,28 @@ function scopesFor(item: AccessChange) {
   return from && from !== scope.role ? [roleName(from), describe(scope)].join(" → ") : describe(scope);
 }
 
-function agentDetails(item: AccessChange) {
-  const change = item.granted?.agent_changes;
-  if (!change) return [t("The workspace and individual agent permissions weren’t recorded.")];
+function levelDetails(levels: AgentLevelChange[]) {
   const labels = new Map(agentLevelOptions(true).map(({ value, label }) => [value, label]));
-  const lines = change.levels.map(({ name, before, after }) =>
+  return levels.map(({ name, before, after }) =>
     t("{name} · {after} (previously {before})", {
       name,
       before: labels.get(before) ?? "",
       after: labels.get(after) ?? "",
     }),
   );
+}
+
+function agentDetails(item: AccessChange) {
+  if (item.kind !== "agents") {
+    return (
+      item.granted?.workspace_levels?.flatMap(({ workspace, levels }) =>
+        levelDetails(levels).map((line) => [workspace, line].join(" · ")),
+      ) ?? []
+    );
+  }
+  const change = item.granted?.agent_changes;
+  if (!change) return [t("The workspace and individual agent permissions weren’t recorded.")];
+  const lines = levelDetails(change.levels);
   if (change.new_agents_included != null) {
     lines.push(
       change.new_agents_included
@@ -70,29 +107,102 @@ function agentDetails(item: AccessChange) {
         : t("The owner removed this device’s extra limits."),
     );
   }
+  const before = item.prior?.custom_roles;
+  const after = item.granted?.custom_roles;
+  if (before && after) {
+    const same = before.length === after.length && before.every((name, i) => after[i] === name);
+    lines.unshift(
+      same
+        ? [t("Custom roles"), after.join(", ") || t("No custom role")].join(" · ")
+        : t("Custom roles · {before} → {after}", {
+            before: before.join(", ") || t("No custom role"),
+            after: after.join(", ") || t("No custom role"),
+          }),
+    );
+  }
   if (!change.levels.length) lines.push(t("Access to existing agents stayed the same."));
   return lines;
 }
 
-function History({ close }: { close: () => void }) {
+type Actions = DeviceList & { review?: (device: Device) => void };
+
+export function HistoryFeed({ team = false, ...actions }: Actions & { team?: boolean }) {
+  const call = useCall();
+  const engine = useEngine();
+  const [changes, setChanges] = useState<AccessChange[] | null>();
+  const [attempt, retry] = useState(0);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
-  const history = useQuery<AccessChange[], EngineError>({
-    ...opQuery(useEngine(), useWorkspace().id, "devices.history", {}),
-    refetchOnMount: "always",
-    gcTime: 0,
-  });
+  const [deviceRef, choose] = useState<string>();
+  const selected = deviceRef && changes?.find((item) => item.identity?.device_ref === deviceRef);
+  // Never reuse private rows between openings. A device event can arrive
+  // during the very first read, before there is a query result to invalidate.
+  useEffect(() => {
+    let pending: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      void call(team ? "team_access.history" : "devices.history", {}, request.signal)
+        .then((rows) => {
+          if (!request.signal.aborted) setChanges(rows);
+        })
+        .catch(() => {
+          if (!request.signal.aborted) {
+            setChanges(null);
+            choose(undefined);
+          }
+        });
+    };
+    const off = engine.onEvent((event) => {
+      if (event.topic !== "devices") return;
+      pending?.abort();
+      // One team edit can announce several devices in a single transaction.
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        load();
+      }, 40);
+    });
+    const reset = engine.onReset(() => {
+      setChanges(undefined);
+      choose(undefined);
+      load();
+    });
+    load();
+    return () => {
+      pending?.abort();
+      clearTimeout(timer);
+      off();
+      reset();
+    };
+  }, [call, engine, team, attempt]);
   const kinds = historyKinds();
   const term = search.trim().toLocaleLowerCase();
+  const only = (entry?: AccessChange) => {
+    choose(entry?.identity?.device_ref);
+    setSearch("");
+    setFilter("all");
+  };
+  if (changes === null)
+    return (
+      <div role="alert">
+        <p>{t("Could not confirm access to this history.")}</p>
+        <Button onClick={() => retry((n) => n + 1)}>{t("Try again")}</Button>
+      </div>
+    );
+  const options = Array.from(kinds, ([value, label]) => ({ value, label })).filter(
+    ({ value }) =>
+      !team || (value !== "custom_roles" && value !== "chrome" && !value.startsWith("directory_")),
+  );
   return (
-    <Dialog open onOpenChange={(open) => !open && close()} title={t("Access history")} width="lg">
-      <p className="text-fg2">{t("The latest 500 changes on this server, newest first.")}</p>
+    <>
       <div className="my-3 flex flex-wrap gap-2">
         <Input
           className="min-w-44 flex-1"
           type="search"
           aria-label={t("Search access history")}
-          placeholder={t("Search devices, workspaces and agents")}
+          placeholder={t("Search people, devices, roles and agents")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -100,17 +210,42 @@ function History({ close }: { close: () => void }) {
           value={filter}
           label={t("Type of change")}
           onChange={setFilter}
-          options={[
-            { value: "all", label: t("All changes") },
-            ...Array.from(kinds, ([value, label]) => ({ value, label })),
-          ]}
+          options={[{ value: "all", label: t("All changes") }, ...options]}
         />
       </div>
-      <Load query={history}>
-        {(changes) => <HistoryEntries changes={changes} kinds={kinds} filter={filter} term={term} />}
-      </Load>
-    </Dialog>
+      {deviceRef && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {selected && <strong className="wrap-anywhere">{deviceLabel(selected, team)}</strong>}
+          <Button size="sm" onClick={() => only()}>
+            {t("Show all devices")}
+          </Button>
+        </div>
+      )}
+      {changes ? (
+        <HistoryEntries
+          {...actions}
+          changes={changes}
+          kinds={kinds}
+          filter={filter}
+          term={term}
+          team={team}
+          deviceRef={deviceRef}
+          only={only}
+        />
+      ) : (
+        <Waiting />
+      )}
+    </>
   );
+}
+
+function deviceLabel(item: AccessChange, team: boolean) {
+  // Shared rows already have the same short device label as the team review.
+  if (team) return item.device;
+  const member = item.identity?.member;
+  return [member !== item.device && member, item.device, item.identity?.device_ref.slice(0, 6)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function historyKinds() {
@@ -119,6 +254,7 @@ export function historyKinds() {
     ["admin_ended", t("Team admin access ended")],
     ["joined", t("Device joined")],
     ["role", t("Role changed")],
+    ["custom_roles", t("Custom roles changed")],
     ["workspaces", t("Workspace access changed")],
     ["agents", t("Agent access changed")],
     ["confirmed", t("Team member confirmed")],
@@ -137,51 +273,95 @@ export function historyKinds() {
   ]);
 }
 
+function changedBy(item: AccessChange) {
+  if (item.changed_by) {
+    const person = item.identity?.actor_member;
+    return [person !== item.changed_by && person, item.changed_by, item.identity?.actor_ref?.slice(0, 6)]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  // An invitation, directory sync, or automatic withdrawal can have no actor.
+  // For old agent changes the record may not identify who applied the limit.
+  if (item.kind === "agents" && item.identity) return t("Server owner");
+  if (
+    [
+      "role",
+      "workspaces",
+      "confirmed",
+      "removed",
+      "admin_granted",
+      "directory_added",
+      "directory_removed",
+      "directory_rotated",
+      "directory_invited",
+    ].includes(item.kind)
+  ) {
+    return t("Server owner");
+  }
+  return null;
+}
+
 export function HistoryEntries({
   changes,
   kinds,
   filter,
   term,
-}: {
+  deviceRef,
+  team = false,
+  only,
+  devices,
+  review,
+}: Actions & {
+  team?: boolean;
+  deviceRef?: string;
+  only?: (entry: AccessChange) => void;
   changes: AccessChange[];
   kinds: Map<string, string>;
   filter: string;
   term: string;
 }) {
+  const paired = new Map(devices?.map((d) => [d.history_ref, d]));
   const rows = changes.flatMap((item) => {
-    const label = kinds.get(item.kind);
-    if (!label || (filter !== "all" && item.kind !== filter)) return [];
+    const ref = item.identity?.device_ref;
+    if (deviceRef && deviceRef !== ref) return [];
+    const custom = !!item.granted?.custom_roles;
+    const label =
+      team && item.kind === "workspaces"
+        ? item.granted
+          ? t("Shared workspace access granted")
+          : t("Shared workspace access removed")
+        : kinds.get(custom ? "custom_roles" : item.kind);
+    if (
+      filter !== "all" &&
+      item.kind !== filter &&
+      !(custom && filter === "custom_roles") &&
+      !(filter === "agents" && item.granted?.workspace_levels?.length)
+    )
+      return [];
     const agents = item.kind === "agents";
     const change = agents && item.granted?.agent_changes;
     const title =
-      change && !change.levels.length && change.new_agents_included == null
+      !custom && change && !change.levels.length && change.new_agents_included == null
         ? t("Device limits changed")
-        : label;
-    const details = agents ? agentDetails(item) : [];
+        : (label ?? t("Access changed"));
+    const details = agentDetails(item);
     const scopes = scopesFor(item);
-    const by =
-      item.changed_by ??
-      ([
-        "admin_ended",
-        "joined",
-        "left_server",
-        "chrome",
-        "directory_active",
-        "directory_inactive",
-        "directory_deleted",
-        "directory_revoked",
-      ].includes(item.kind)
-        ? null
-        : t("Server owner"));
-    if (![title, item.device, by, scopes, ...details].some((v) => v?.toLocaleLowerCase().includes(term)))
+    const by = changedBy(item);
+    const subject = deviceLabel(item, team);
+    const current = ref ? paired.get(ref) : undefined;
+    const today =
+      current && current.revoked_at == null
+        ? t("Now · {name} · {role}", { name: current.name, role: roleName(current.role) })
+        : null;
+    if (![title, subject, by, scopes, ...details].some((v) => v?.toLocaleLowerCase().includes(term)))
       return [];
     return [
       <li key={item.seq} className="space-y-1 py-3 wrap-anywhere">
         <div className="flex flex-wrap items-baseline justify-between gap-1">
           <strong>
-            {item.device} · {title}
+            <bdi>{subject}</bdi> · {title}
           </strong>
-          <Time at={item.at} clock className="text-sm text-mute" />
+          <time className="text-sm text-mute">{full(item.at)}</time>
         </div>
         {scopes && <p className="text-sm text-fg2">{scopes}</p>}
         {details.map((line, index) => (
@@ -190,6 +370,27 @@ export function HistoryEntries({
           </p>
         ))}
         {by && <p className="text-sm text-mute">{t("Changed by {name}", { name: by })}</p>}
+        {ref && only && (!deviceRef || devices) && (
+          <details className="text-sm">
+            <summary className="cursor-pointer text-fg2">{t("Device details")}</summary>
+            {today && <p className="mt-1">{today}</p>}
+            {devices && (!current || current.revoked_at != null) && (
+              <p>{t("This device is no longer paired.")}</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {!deviceRef && (
+                <Button size="sm" onClick={() => only(item)}>
+                  {t("Only this device")}
+                </Button>
+              )}
+              {review && current && current.revoked_at == null && (
+                <Button size="sm" onClick={() => review(current)}>
+                  {t("Find this device")}
+                </Button>
+              )}
+            </div>
+          </details>
+        )}
       </li>,
     ];
   });

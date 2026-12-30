@@ -155,7 +155,7 @@ pub(super) fn apply(
         "UPDATE devices SET agent_access=? WHERE id=?",
         params![serde_json::to_string(&access)?, device],
     )?;
-    agent_access::changed_with_limit(c, tx, &device, ws, before.as_ref(), Some(DeviceLimitChange::Set))?;
+    agent_access::changed_with_limit(c, tx, &device, ws, before.as_ref(), DeviceLimitChange::Set)?;
     teams::changed(tx, LIMITED, &receipt)?;
     Ok(vec![device])
 }

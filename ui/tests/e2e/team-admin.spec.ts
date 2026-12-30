@@ -35,6 +35,14 @@ test("one confirmed mobile view gets shared access history and loses the open vi
     await expect(history).toBeVisible();
     await expect(phone.getByRole("heading", { name: "टीम एडमिन", exact: true })).toHaveCount(1);
     await expect(phone.getByRole("listitem").filter({ hasText: "टीम एडमिन की पहुँच दी गई" })).toBeVisible();
+    await phone.getByRole("combobox", { name: "बदलाव का प्रकार" }).click();
+    await expect(phone.getByRole("option", { name: "कस्टम भूमिकाएँ बदलीं" })).toHaveCount(0);
+    await phone.getByRole("option", { name: "टीम एडमिन की पहुँच दी गई" }).click();
+    const granted = phone.getByRole("listitem").filter({ hasText: "टीम एडमिन की पहुँच दी गई" });
+    await granted.getByText("डिवाइस की जानकारी").click();
+    await granted.getByRole("button", { name: "सिर्फ़ यह डिवाइस" }).click();
+    await expect(phone.getByRole("button", { name: "सभी डिवाइस दिखाएँ" })).toBeVisible();
+    await expect(phone.getByRole("button", { name: "यह डिवाइस ढूँढें" })).toHaveCount(0);
     await expect(phone.getByRole("button", { name: "साथी की पहुँच जाँचें" })).toBeVisible();
     await expect(phone.getByRole("button", { name: "एडमिन की पहुँच हटाएँ" })).toHaveCount(0);
     await expect(phone.locator("body")).not.toContainText("Omi’s desk");

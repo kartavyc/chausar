@@ -1,6 +1,6 @@
 //! Project at write time. Old server history has display names only, so it cannot
 //! be safely attributed to a team, even when a workspace name looks unique.
-use super::{AccessChange, AccessScope, Grant, distinguish};
+use super::{AccessChange, AccessIdentity, AccessScope, Grant, distinguish};
 use crate::devices::team_admin;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
 use chausar_kernel::{Actor, Ctx, Empty, Op, Result, Role, Setup, Tx};
@@ -28,7 +28,13 @@ impl Grant {
 
 impl Team {
     fn scope(&self, role: Role) -> AccessScope {
-        AccessScope { role, rooms: Some(vec![self.room.clone()]), agent_changes: None }
+        AccessScope {
+            role,
+            rooms: Some(vec![self.room.clone()]),
+            workspace_levels: vec![],
+            custom_roles: None,
+            agent_changes: None,
+        }
     }
 
     pub(super) fn levels(
@@ -64,6 +70,7 @@ impl Team {
                 at: tx.now,
                 kind: "agents".into(),
                 device: distinguish(&self.member, device),
+                identity: Some(AccessIdentity::shared(ws, device)),
                 changed_by: by,
                 prior: Some(self.scope(before)),
                 granted: Some(granted),
@@ -90,9 +97,14 @@ pub(super) fn membership(tx: &Tx, kind: &str, prior: Option<&Grant>, granted: Op
             at: tx.now,
             kind: kind.into(),
             device: distinguish(&team.member, &device.id),
+            identity: Some(AccessIdentity::shared(&team.ws, &device.id)),
             changed_by: by,
             prior: prior.zip(old.as_ref()).map(|(g, t)| t.scope(g.role)),
-            granted: granted.zip(new.as_ref()).map(|(g, t)| t.scope(g.role)),
+            granted: granted.zip(new.as_ref()).map(|(g, t)| {
+                let mut scope = t.scope(g.role);
+                scope.workspace_levels.extend(g.levels.get(&t.ws).cloned());
+                scope
+            }),
         },
     )
 }
@@ -105,7 +117,13 @@ pub(in crate::devices) fn admin(tx: &Tx, ws: &str, id: &str, enabled: bool) -> R
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let kind = if enabled { "admin_granted" } else { "admin_ended" };
-    let scope = AccessScope { role: Role::Member, rooms: Some(vec![room]), agent_changes: None };
+    let scope = AccessScope {
+        role: Role::Member,
+        rooms: Some(vec![room]),
+        workspace_levels: vec![],
+        custom_roles: None,
+        agent_changes: None,
+    };
     append(
         tx,
         ws,
@@ -114,12 +132,14 @@ pub(in crate::devices) fn admin(tx: &Tx, ws: &str, id: &str, enabled: bool) -> R
             at: tx.now,
             kind: kind.into(),
             device: distinguish(&member, id),
+            identity: Some(AccessIdentity::shared(ws, id)),
             changed_by: None,
             prior: None,
             granted: Some(scope.clone()),
         },
     )?;
-    super::insert(tx, kind, &distinguish(&name, id), None, None, Some(scope))
+    let identity = super::lookup(tx, id, true)?.map(|g| AccessIdentity::server(tx, &g, None)).transpose()?;
+    super::insert(tx, kind, &distinguish(&name, id), None, identity, None, Some(scope))
 }
 
 fn append(tx: &Tx, ws: &str, mut change: AccessChange) -> Result<()> {
@@ -146,7 +166,7 @@ pub(super) fn register(s: &mut Setup) {
             let ws = c.workspace()?;
             c.read(|db| {
                 let db = db.unchecked_transaction()?;
-                if !c.is_host_owner() {
+                if !c.is_host_owner() || c.model_request().is_some() || c.approval().is_some() {
                     team_admin::delegation(&c, &db)?;
                 }
                 let mut q = db.prepare(

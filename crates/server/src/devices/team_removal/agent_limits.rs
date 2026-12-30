@@ -214,7 +214,7 @@ fn apply_reviewed(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents, by: &str) -> 
             "UPDATE devices SET agent_access=? WHERE id=?",
             params![serde_json::to_string(&access)?, id],
         )?;
-        agent_access::changed_with_limit(c, tx, &id, ws, before.as_ref(), Some(DeviceLimitChange::Set))?;
+        agent_access::changed_with_limit(c, tx, &id, ws, before.as_ref(), DeviceLimitChange::Set)?;
         affected.push(id);
     }
     if affected.is_empty() {

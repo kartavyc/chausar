@@ -36,6 +36,10 @@ async fn owners_see_grants_at_the_time_of_change_without_codes_addresses_or_toke
     assert_eq!(log[0]["kind"], "removed");
     assert_eq!(log[0]["changed_by"], "Other owner");
     assert_eq!(log[0]["device"], "Desk");
+    assert!(log[0]["identity"]["actor_ref"].is_string());
+    assert_eq!(log[0]["identity"]["actor_ref"], log[1]["identity"]["device_ref"]);
+    assert_eq!(log[0]["identity"]["device_ref"], log[4]["identity"]["device_ref"]);
+    assert_ne!(log[0]["identity"]["actor_ref"], log[0]["identity"]["device_ref"]);
     assert_eq!(log[1]["kind"], "joined");
     assert_eq!(log[2]["kind"], "workspaces");
     assert_eq!(log[2]["prior"]["rooms"].as_array().unwrap().len(), 1);
@@ -46,6 +50,14 @@ async fn owners_see_grants_at_the_time_of_change_without_codes_addresses_or_toke
     for private in [token, code, admin, "127.0.0.1", id.as_str().unwrap(), &ws] {
         assert!(!log.to_string().contains(private));
     }
+    // Neither a later name for the actor nor a missing target can rewrite the snapshot.
+    c.call("devices.rename", json!({"id":other["ok"]["device_id"],"name":"New owner desk"})).await.unwrap();
+    c.write(|tx| {
+        tx.execute("DELETE FROM devices WHERE id=? AND revoked_at IS NOT NULL", [id.as_str().unwrap()])?;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(&c.call(READ, json!({})).await.unwrap(), log);
     k.shutdown().await;
 }
 
@@ -296,6 +308,7 @@ async fn future_only_changes_legacy_rows_and_ineffective_role_edits_are_distinct
         json!({"levels":[],"new_agents_included":false,"device_limit":"set"})
     );
     assert_eq!(log[1]["kind"], "agents");
+    assert!(log[1].get("identity").is_none());
     assert!(log[1]["granted"].get("agent_changes").is_none());
     k.shutdown().await;
 }

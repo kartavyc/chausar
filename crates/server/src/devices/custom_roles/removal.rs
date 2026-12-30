@@ -73,12 +73,21 @@ fn remove(c: &Ctx, i: &RemoveRole) -> Result<Vec<String>> {
         if actual != i.preview {
             return Err(Error::conflict("This role's effect on devices changed. Review the removal again."));
         }
+        let before = actual
+            .members
+            .into_iter()
+            .filter(|m| m.active)
+            .map(|m| {
+                let roles = super::history::roles(tx, &m.device_id, ws)?;
+                Ok((m, roles))
+            })
+            .collect::<Result<Vec<_>>>()?;
         // The foreign key removes the grants and keeps the empty restriction record.
         tx.execute("DELETE FROM device_custom_roles WHERE workspace_id=? AND id=?", params![ws, id])?;
         roles_changed(tx, id)?;
         let mut affected = vec![];
-        for member in actual.members.into_iter().filter(|m| m.active) {
-            agent_access::changed(c, tx, &member.device_id, ws, Some(&AgentScope(member.before)))?;
+        for (member, roles) in before {
+            agent_access::changed(c, tx, &member.device_id, ws, Some(&AgentScope(member.before)), roles)?;
             affected.push(member.device_id);
         }
         Ok(affected)
