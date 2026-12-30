@@ -1,5 +1,5 @@
-//! Real chat, session and approval operations. No worker or native display is
-//! started. The two fictional apps record reads as well as input.
+//! Real chat, session and approval operations. Worker tests use a scripted
+//! provider. Only the two fictional apps can receive reads or input.
 use chausar_agents::run::{NewRun, RunKind, flow};
 use chausar_computer::ComputerModule;
 use chausar_computer::ops::Native;
@@ -14,6 +14,7 @@ mod window;
 
 const NOTES: i32 = 42;
 const OTHER: i32 = 88;
+const NOTES_WINDOW: u32 = 501;
 
 #[derive(Default)]
 struct State {
@@ -27,10 +28,13 @@ struct State {
     session: Option<chausar_computer::platform::windows::Session>,
     duplicate: bool,
     switched: bool,
+    retitled: bool,
+    window_reads: usize,
     replaced: bool,
     during_capture: Option<fn(&mut State)>,
     captured: Vec<u32>,
     sibling: bool,
+    sibling_first: bool,
 }
 
 #[derive(Clone, Default)]
@@ -50,7 +54,7 @@ impl Computer for Desk {
         self.0.lock().unwrap().session
     }
     fn window_reader(&self, window: &Window) -> Option<Arc<dyn chausar_computer::platform::WindowReader>> {
-        (window.id == NOTES as u32).then(|| Arc::new(self.clone()) as _)
+        (window.pid == NOTES && window.id == NOTES_WINDOW).then(|| Arc::new(self.clone()) as _)
     }
     fn permissions(&self) -> Permissions {
         let state = self.0.lock().unwrap();
@@ -83,7 +87,7 @@ impl Computer for Desk {
             .apps()?
             .into_iter()
             .map(|a| Window {
-                id: a.pid as u32,
+                id: if a.pid == NOTES { NOTES_WINDOW } else { a.pid as u32 },
                 pid: a.pid,
                 app: a.name.clone(),
                 title: Some(a.name),
@@ -92,13 +96,20 @@ impl Computer for Desk {
             })
             .collect();
         let state = self.0.lock().unwrap();
+        if state.retitled {
+            windows[0].title = Some("A different document".into());
+        }
         if state.duplicate || state.sibling {
             let mut sibling = windows[0].clone();
             sibling.id = 700;
             if !state.duplicate {
                 sibling.title = Some("Private sibling".into());
             }
-            windows.push(sibling);
+            if state.sibling_first {
+                windows.insert(0, sibling);
+            } else {
+                windows.push(sibling);
+            }
         }
         Ok(windows)
     }
