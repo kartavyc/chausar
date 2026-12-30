@@ -90,7 +90,7 @@ test("a completed order plays the saved clip in chat after a link fails, without
   );
   const orders: string[] = [];
   const quotes: unknown[] = [];
-  // The engine checks the saved draft. Only the fixture catalogue and price
+  // The engine checks the saved draft. The fixture catalogue, price and order review
   // are simulated. Refuse any attempt to submit an order.
   await page.routeWebSocket("**/rpc", (socket) => {
     const server = socket.connectToServer();
@@ -118,6 +118,9 @@ test("a completed order plays the saved clip in chat after a link fails, without
           amount: { currency: "USD", minor: 45 },
         };
         return socket.send(JSON.stringify({ id, ok: quote }));
+      }
+      if (op === "content.generation_review") {
+        return socket.send(JSON.stringify({ id, ok: { previous: null, order_key: "direct:clip" } }));
       }
       if (op === "content.generate") {
         orders.push(op);

@@ -4261,6 +4261,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Check the selected research sources again. Your report hasn’t changed.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Check the server address or tunnel before entering another code.",
       "crate": "server"
     },
@@ -5169,6 +5173,10 @@
       "crate": "agents"
     },
     {
+      "text": "Choose an open opportunity for this customer or continue without one.",
+      "crate": "business"
+    },
+    {
       "text": "Choose an operation that only reads.",
       "crate": "workflows"
     },
@@ -5406,6 +5414,10 @@
     },
     {
       "text": "Choose one to five different calendar entries for a Markdown report.",
+      "crate": "dashboards"
+    },
+    {
+      "text": "Choose one to five different saved sources for a Markdown report.",
       "crate": "dashboards"
     },
     {
@@ -12461,6 +12473,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Only the owner can check research sources for a report.",
+      "crate": "dashboards"
+    },
+    {
       "text": "Only the owner can check sender verification.",
       "crate": "connect"
     },
@@ -13306,6 +13322,10 @@
     },
     {
       "text": "Open the deal",
+      "crate": "business"
+    },
+    {
+      "text": "Open the draft again before removing its opportunity.",
       "crate": "business"
     },
     {
@@ -21913,6 +21933,10 @@
       "crate": "careers"
     },
     {
+      "text": "The invoice customer must match the order.",
+      "crate": "business"
+    },
+    {
       "text": "The invoice for {value} has been issued, and the client now owes {value2} less. A negative invoice cannot be drafted: agree a credit or refund with the client.",
       "crate": "market"
     },
@@ -27158,6 +27182,10 @@
     },
     {
       "text": "Use the original document if you saved a copy.",
+      "crate": "business"
+    },
+    {
+      "text": "Use the original order to change this draft invoice.",
       "crate": "business"
     },
     {

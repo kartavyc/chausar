@@ -5412,6 +5412,8 @@ export type Economics = {
   estimate: boolean;
   /** Customers whose first invoice was in the period. */
   won: Count;
+  /** Customers named on their first cleared receipt in this period, before refunds. This is separate from first invoices and never changes the acquisition cost denominator. */
+  first_paid: Count;
   /** Expenses in the category `marketing` in the period. */
   winning_spend: Record<string, Figure>;
   /** What each customer won cost: that spend divided by the customers won, per currency. */
@@ -6870,7 +6872,7 @@ export type GenerateInput = {
   confirm_cost?: boolean;
   /** The quote viewed before confirming. A change requires a fresh decision. */
   expected_quote?: Quote | null;
-  /** One UUID per paid order. Reuse it only to retry that order, including after a lost reply. */
+  /** One UUID per paid order, or a direct key from content.generation_review. Reuse only for that order. */
   order_key?: string | null;
 };
 
@@ -6934,6 +6936,12 @@ export type GenerationProvider = {
   cost_note: string;
   connected: boolean;
   options: GenerationOptions[];
+};
+
+export type GenerationReview = {
+  previous?: Generation | null;
+  /** Only for a new, separately confirmed purchase. Absent while the last order is open. */
+  order_key?: string | null;
 };
 
 export type GenerationSpend = {
@@ -11433,6 +11441,24 @@ export type OfferInput = {
   valid_until?: string | null;
   terms?: string | null;
   opportunity?: string | null;
+  /** Version of the opportunity selected when preparing this offer. */
+  opportunity_version?: number | null;
+  /** Omission keeps a draft's link. Removing it requires an explicit choice and draft version. */
+  clear_opportunity?: boolean;
+  version?: number | null;
+};
+
+export type OfferReview = {
+  id: string;
+  version?: number | null;
+};
+
+export type OfferStep = {
+  id: string;
+  /** For orders: `deliver close reopen cancel`. For offers: `accept decline withdraw expire revise`. For payments: `clear bounce reverse`. For recurring plans: `pause resume end`. */
+  event: string;
+  on?: string | null;
+  reason?: string | null;
   version?: number | null;
 };
 
@@ -16212,8 +16238,15 @@ export type ReportCalendarRow = {
   revision: string;
   /** Untrusted invitation text, for private review only. */
   title: string;
+  /** Inclusive dates only for whole days. The editor adds the localized all-day label. */
   slot: string;
+  all_day: boolean;
   overlaps: boolean;
+};
+
+export type ReportEvidence = {
+  id: string;
+  version: number;
 };
 
 /** Only the report's own labels change. Saved prose, titles and data are never translated. */
@@ -16229,6 +16262,7 @@ export type ReportPreviewIn = {
   format: string;
   body: string;
   calendar?: ReportCalendarCheck | null;
+  research?: ReportEvidence[] | null;
 };
 
 export type ReportRemove = {
@@ -16245,6 +16279,7 @@ export type ReportSave = {
   format: string;
   body: string;
   calendar?: ReportCalendarCheck | null;
+  research?: ReportEvidence[] | null;
 };
 
 export type RepositoryFile = {
@@ -24672,6 +24707,8 @@ export interface Ops {
   "content.generation_get": { input: ById; output: Generation };
   /** Resume checks for a generation (write) */
   "content.generation_resume": { input: ById; output: Generation };
+  /** Check a direct media order (read) */
+  "content.generation_review": { input: GenerateInput; output: GenerationReview };
   /** List generations (read) */
   "content.generations": { input: Empty; output: Generation[] };
   /** Edit a picture (write) */
@@ -25727,13 +25764,13 @@ export interface Ops {
   /** Cancel an invoice (write) */
   "money.invoice_void": { input: WithReason; output: Object };
   /** Accept an offer (write) */
-  "money.offer_accept": { input: Id; output: Object };
+  "money.offer_accept": { input: OfferReview; output: Object };
   /** Create or change an offer (write) */
   "money.offer_save": { input: OfferInput; output: Object };
   /** Mark an offer as sent (write) */
-  "money.offer_send": { input: Id; output: Object };
+  "money.offer_send": { input: OfferReview; output: Object };
   /** Close or revise an offer (write) */
-  "money.offer_step": { input: Step; output: Object };
+  "money.offer_step": { input: OfferStep; output: Object };
   /** Record an order (write) */
   "money.order_create": { input: OrderInput; output: Object };
   /** Deliver, close, reopen or cancel an order (write) */

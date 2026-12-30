@@ -49,6 +49,10 @@ test("the profile chat keeps its draft and reviews a quoted portrait for its own
         );
         return;
       }
+      if (request.op === "content.generation_review") {
+        respond({ previous: null, order_key: "direct:portrait" });
+        return;
+      }
       if (request.op === "content.generate") {
         // A local job record stands in for the accepted order. The spend call never reaches the engine.
         submissions.push(request.input);
@@ -118,7 +122,9 @@ test("the profile chat keeps its draft and reviews a quoted portrait for its own
   await confirm.press("Enter");
   await expect(form).toBeHidden();
 
-  expect(submissions).toMatchObject([{ ...input, confirm_cost: true, expected_quote: quote }]);
+  expect(submissions).toMatchObject([
+    { ...input, confirm_cost: true, expected_quote: quote, order_key: "direct:portrait" },
+  ]);
   const usePortrait = profile.getByRole("button", { name: "Use as agent portrait", exact: true });
   await expect(profile.getByText("In line", { exact: true })).toBeVisible();
   await expect(usePortrait).toHaveCount(0);
