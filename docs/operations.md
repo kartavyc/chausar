@@ -42,6 +42,26 @@ other engine, connections need signing in again and folder links need making aga
 workspace arrives asleep until you switch on what you saw. See `docs/contracts.md`, "Moving a
 workspace".
 
+## Extra local servers
+
+In the installed app, connect to This computer as the owner. Open Settings > This device >
+Extra local servers. A server has its own data folder and runs on this computer alone.
+Choose Workspaces on a running server to add a business or open an existing workspace.
+Review the invitation for that one workspace in the private window. Save your work before
+closing it. Closing the window ends that member session. Quitting Chausar stops the extra
+servers. Start them again here when needed.
+
+Choose Back up now with the private window closed. To review recovery, stop that server
+and choose Check database. The manager offers the last checked backup made here for
+that server while it is still available. Restore checks its contents, keeps the replaced
+data separately and checks the restored database before you start it. If the original
+database is too damaged to check workspace moves, restore can fail. Keep the whole folder
+for recovery. For a missing folder, reconnect the drive or put the original folder back
+in its numbered location under `<home>/desktop-engines/`, then refresh the list.
+
+Put away keeps a stopped server, its number and its files. Bring back makes it available
+again without starting it. Both actions leave This computer and all other servers alone.
+
 ## Backup and recovery
 
 ### What is in a backup

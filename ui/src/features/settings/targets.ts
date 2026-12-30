@@ -8,6 +8,7 @@ export type Availability =
   | "window-backdrop"
   | "activity-strip"
   | "keep-awake"
+  | "local-engines"
   | "desktop-page-launchers"
   | "screen-shortcut"
   | "team-integration-policy"
@@ -359,6 +360,17 @@ export const destinations = [
     words: "desktop update upgrade version install download डेस्कटॉप अपडेट संस्करण",
     desktop: true,
     available: "app-updates",
+  },
+  {
+    id: "local-engines",
+    title: "Extra local servers",
+    section: "this-device",
+    words: "local server add business restart database recovery लोकल सर्वर व्यवसाय डेटाबेस",
+    aliases: ["local servers", "लोकल सर्वर"],
+    owner: true,
+    desktop: true,
+    desktopHost: true,
+    available: "local-engines",
   },
   {
     id: "desktop-page-launchers",

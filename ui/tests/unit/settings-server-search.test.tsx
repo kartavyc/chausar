@@ -226,6 +226,21 @@ describe.each(["en", "hi"] as const)("server settings search in %s", (language) 
     await render();
   });
 
+  it("finds the extra servers only for the local desktop owner", async () => {
+    const label = t("Extra local servers");
+    const query = language === "hi" ? "लोकल सर्वर" : "local servers";
+    win.__CHAUSAR__ = { platform: "desktop", url: state.serverUrl, token: state.serverToken };
+    win.__TAURI__ = { core: { invoke: fullNativeInvoke() } };
+    state.me = { role: "owner", host_owner: true };
+    await render();
+    expect((await search(query))[0]).toContain(label);
+    await open();
+    expect(state.go.mock.lastCall?.[0]).toBe("/settings/this-device?show=local-engines");
+    state.serverToken = "paired";
+    await render();
+    expect((await search(query)).join(" ")).not.toContain(label);
+  });
+
   it("takes only the online host owner to the local script default", async () => {
     const label = t("Local scripts by default on this server");
     const query = language === "hi" ? "स्थानीय स्क्रिप्ट" : "local scripts";

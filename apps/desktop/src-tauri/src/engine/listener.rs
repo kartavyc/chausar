@@ -59,7 +59,8 @@ impl Listener {
     ) -> Option<Value> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
         runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(3), async {
+            let seconds = if path == "/api/op/backups.make" { 120 } else { 3 };
+            tokio::time::timeout(Duration::from_secs(seconds), async {
                 let socket = tokio::net::TcpStream::connect(self.addr).await.ok()?;
                 let (mut http, connection) = http1::handshake(TokioIo::new(socket)).await.ok()?;
                 let _driver = tokio::spawn(connection);

@@ -1,9 +1,13 @@
 //! Extra engines belong to the installed desktop, never to a remote server or an agent.
 //! A numbered directory is the durable inventory. Process handles exist only in this app.
+mod businesses;
+mod catalog;
 mod process;
+mod recovery;
 mod review;
 
 use super::{Conn, Engine};
+use catalog::Card;
 use process::Process;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -20,11 +24,53 @@ const LIMIT: u8 = 8;
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
     List {},
-    Create {},
-    Start { id: u8 },
-    Open { id: u8, run: u32 },
-    Stop { id: u8, run: u32 },
-    Restart { id: u8, run: u32 },
+    Create {
+        #[serde(default)]
+        name: String,
+    },
+    Archive {
+        id: u8,
+    },
+    Unarchive {
+        id: u8,
+    },
+    Check {
+        id: u8,
+    },
+    Restore {
+        id: u8,
+        ticket: String,
+    },
+    Backup {
+        id: u8,
+        run: u32,
+    },
+    Rooms {
+        id: u8,
+        run: u32,
+    },
+    Business {
+        id: u8,
+        run: u32,
+        name: String,
+        language: String,
+    },
+    Start {
+        id: u8,
+    },
+    Open {
+        id: u8,
+        run: u32,
+        workspace: String,
+    },
+    Stop {
+        id: u8,
+        run: u32,
+    },
+    Restart {
+        id: u8,
+        run: u32,
+    },
 }
 
 #[derive(Serialize)]
@@ -33,12 +79,19 @@ struct Row {
     // Desktop generation only. Never return a process ID, address, path or key.
     run: Option<u32>,
     occupied: bool,
+    unavailable: bool,
+    name: String,
+    archived: bool,
+    backup: Option<recovery::Summary>,
+    opened: Option<String>,
+    rooms: Option<Vec<businesses::Room>>,
 }
 
 #[derive(Serialize)]
 pub struct Snapshot {
     rows: Vec<Row>,
     limit: u8,
+    report: Option<recovery::Report>,
 }
 
 #[derive(Default)]
@@ -50,6 +103,7 @@ pub struct Children {
 #[derive(Default)]
 struct Registry {
     serial: u32,
+    recovery: Option<recovery::Review>,
     live: BTreeMap<u8, Running>,
 }
 
@@ -80,7 +134,7 @@ fn inventory(engine: &Engine) -> Result<(PathBuf, Vec<u8>)> {
     let mut ids = Vec::new();
     if directory(&root)? {
         for id in 1..=LIMIT {
-            if directory(&root.join(id.to_string()))? {
+            if catalog::reserved(&root, id) || directory(&root.join(id.to_string())) != Ok(false) {
                 ids.push(id);
             }
         }
@@ -108,10 +162,30 @@ impl Registry {
                 .iter()
                 .map(|&id| {
                     let run = self.live.get(&id).map(|p| p.run);
-                    Row { id, run, occupied: run.is_none() && occupied(&root.join(id.to_string())) }
+                    let home = root.join(id.to_string());
+                    let card = Card::load(root, id);
+                    let unavailable = !card.as_ref().is_ok_and(|c| c.available(&home));
+                    let card = card.unwrap_or_default();
+                    let opened = self
+                        .live
+                        .get(&id)
+                        .and_then(|p| p.review.as_ref())
+                        .map(|session| session.workspace.clone());
+                    Row {
+                        id,
+                        run,
+                        unavailable,
+                        occupied: !unavailable && run.is_none() && occupied(&home),
+                        name: card.name,
+                        archived: card.archived,
+                        backup: card.backup.and_then(|copy| copy.summary()),
+                        opened,
+                        rooms: None,
+                    }
                 })
                 .collect(),
             limit: LIMIT,
+            report: None,
         }
     }
 
@@ -128,11 +202,18 @@ impl Registry {
             return Err("changed");
         }
         let home = root.join(id.to_string());
-        if !directory(root)? || !directory(&home)? || occupied(&home) {
-            return Err("folder");
+        let mut card = Card::stopped(root, id)?;
+        card.ready(&home)?;
+        if !engine.bin.is_file() || engine.bundled_version().is_none() {
+            return Err("engine");
         }
+        self.recovery = None;
         self.serial = self.serial.checked_add(1).ok_or("start")?;
-        let process = Process::start(engine, &home, closing)?;
+        let mut process = Process::start(engine, &home, closing)?;
+        if let Err(error) = card.register(root, id) {
+            let _ = process.stop();
+            return Err(error);
+        }
         self.live.insert(id, Running { run: self.serial, process, review: None });
         Ok(())
     }
@@ -143,6 +224,107 @@ impl Registry {
         running.process.stop()?;
         self.live.remove(&id);
         Ok(())
+    }
+
+    fn apply(
+        &mut self,
+        engine: &Engine,
+        closing: &AtomicBool,
+        request: Request,
+        check: impl Fn() -> Result<()>,
+        open: impl FnOnce(&mut Running, String) -> Result<()>,
+    ) -> Result<Snapshot> {
+        self.reap();
+        let (root, mut ids) = inventory(engine)?;
+        // Even a missing catalog must not free a live child's number.
+        for &id in self.live.keys() {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids.sort_unstable();
+        let mut report = None;
+        let mut show = None;
+        check()?;
+        match request {
+            Request::List {} => {}
+            Request::Create { name } => {
+                if !engine.bin.is_file() || engine.bundled_version().is_none() {
+                    return Err("engine");
+                }
+                let id = Card::add(&root, &ids, &name)?;
+                ids.push(id);
+                ids.sort_unstable();
+                self.start(engine, &root, id, closing)?;
+            }
+            Request::Archive { id } | Request::Unarchive { id } => {
+                if self.live.contains_key(&id) {
+                    return Err("changed");
+                }
+                let mut card = Card::stopped(&root, id)?;
+                let archive = matches!(request, Request::Archive { .. });
+                if card.archived == archive {
+                    return Err("changed");
+                }
+                if archive {
+                    card.ready(&root.join(id.to_string()))?;
+                }
+                card.archived = archive;
+                card.save(&root, id)?;
+                self.recovery = None;
+            }
+            Request::Start { id } => self.start(engine, &root, id, closing)?,
+            Request::Stop { id, run } => self.stop(id, run)?,
+            Request::Restart { id, run } => {
+                if !engine.bin.is_file() {
+                    return Err("engine");
+                }
+                self.stop(id, run)?;
+                check()?;
+                self.start(engine, &root, id, closing)?;
+            }
+            Request::Check { id } => {
+                if self.live.contains_key(&id) {
+                    return Err("changed");
+                }
+                self.recovery = None;
+                let (result, review) = recovery::review(engine, &root, id)?;
+                self.recovery = review;
+                report = Some(result);
+            }
+            Request::Restore { id, ticket } => {
+                if self.live.contains_key(&id) {
+                    return Err("changed");
+                }
+                self.recovery.take().ok_or("changed")?.restore(engine, &root, id, ticket)?;
+            }
+            Request::Backup { id, run } => {
+                let child = self.running(id, run)?;
+                if child.review.is_some() {
+                    return Err("close");
+                }
+                let mut card = Card::load(&root, id)?;
+                let home = root.join(id.to_string());
+                if !card.available(&home) {
+                    return Err("changed");
+                }
+                card.backup = Some(recovery::Copy::make(&mut child.process, &home)?);
+                card.save(&root, id)?;
+            }
+            Request::Business { id, run, name, language } => {
+                let child = self.running(id, run)?;
+                child.business(&name, &language)?;
+                show = Some((id, child.rooms()?));
+            }
+            Request::Rooms { id, run } => show = Some((id, self.running(id, run)?.rooms()?)),
+            Request::Open { id, run, workspace } => open(self.running(id, run)?, workspace)?,
+        }
+        let mut result = self.snapshot(&root, &ids);
+        result.report = report;
+        if let Some((id, rooms)) = show {
+            result.rows.iter_mut().find(|r| r.id == id).ok_or("changed")?.rooms = Some(rooms);
+        }
+        Ok(result)
     }
 
     fn reap(&mut self) {
@@ -221,39 +403,14 @@ pub async fn local_engines(
             engine.while_connected(&conn, || ()).ok_or("local")
         };
         check()?;
-        registry.reap();
-        let (root, mut ids) = inventory(&engine)?;
-        if registry.live.keys().any(|id| !ids.contains(id)) {
-            return Err("folder");
-        }
         let mut launch = None;
-        match request {
-            Request::List {} => {}
-            Request::Create {} => {
-                let id = (1..=LIMIT).find(|id| !ids.contains(id)).ok_or("changed")?;
-                if !directory(&root)? {
-                    create(&root)?;
-                }
-                create(&root.join(id.to_string()))?;
-                ids.push(id);
-                ids.sort_unstable();
-                registry.start(&engine, &root, id, &children.closing)?;
+        let result = registry.apply(&engine, &children.closing, request, check, |child, workspace| {
+            if engine.ui.is_none() {
+                return Err("pages");
             }
-            Request::Start { id } => registry.start(&engine, &root, id, &children.closing)?,
-            Request::Open { id, run } => {
-                if engine.ui.is_none() {
-                    return Err("pages");
-                }
-                launch = Some(registry.running(id, run)?.prepare(app)?);
-            }
-            Request::Stop { id, run } => registry.stop(id, run)?,
-            Request::Restart { id, run } => {
-                registry.stop(id, run)?;
-                check()?;
-                registry.start(&engine, &root, id, &children.closing)?;
-            }
-        }
-        let result = registry.snapshot(&root, &ids);
+            launch = Some(child.prepare(app, workspace)?);
+            Ok(())
+        })?;
         drop(registry);
         if let Some(launch) = launch {
             launch.open(app, check)?;

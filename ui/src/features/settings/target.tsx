@@ -171,6 +171,12 @@ export function useSettingsAccess() {
     "window-backdrop": useStore(backdrop).status !== "unsupported",
     "activity-strip": Boolean(currentNative?.activityStrip),
     "keep-awake": Boolean(currentNative?.keepAwake),
+    "local-engines":
+      status.state === "online" &&
+      me?.host_owner === true &&
+      host?.platform === "desktop" &&
+      !window.__CHAUSAR_TRAY_WINDOW__ &&
+      new URLSearchParams(window.location.search).get("compact") !== "1",
     "desktop-page-launchers": Boolean(currentNative?.desktopPageLaunchers),
     "screen-shortcut": Boolean(currentNative?.screenShortcut),
     "team-integration-policy": checkTeamPolicy && teamPolicy.data != null,

@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-fn command(engine: &Engine, home: &Path) -> Command {
+pub(super) fn isolated(engine: &Engine, home: &Path) -> Command {
     let mut cmd = engine.cmd_for(home);
     cmd.env_clear()
         .current_dir(home)
@@ -15,7 +15,6 @@ fn command(engine: &Engine, home: &Path) -> Command {
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("CODEX_HOME", home.join("codex"))
-        .args(["serve", "--addr", "127.0.0.1:0"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -29,6 +28,12 @@ fn command(engine: &Engine, home: &Path) -> Command {
     if let Some(root) = std::env::var_os("SystemRoot") {
         cmd.env("SystemRoot", root).env("LOCALAPPDATA", home).env("APPDATA", home);
     }
+    cmd
+}
+
+fn command(engine: &Engine, home: &Path) -> Command {
+    let mut cmd = isolated(engine, home);
+    cmd.args(["serve", "--addr", "127.0.0.1:0"]);
     if let Some(ui) = &engine.ui {
         cmd.arg("--ui").arg(ui);
     }
@@ -60,7 +65,10 @@ impl Process {
         let mut child = Owned(command(engine, home).spawn().map_err(|_| "start")?);
         let deadline = Instant::now() + Duration::from_secs(20);
         while !closing.load(Ordering::Acquire) && Instant::now() < deadline {
-            if child.0.try_wait().map_err(|_| "start")?.is_some() {
+            if let Some(exit) = child.0.try_wait().map_err(|_| "start")? {
+                if exit.code() == Some(4) {
+                    return Err("damaged");
+                }
                 break;
             }
             if let Some(listener) = Listener::read(home)

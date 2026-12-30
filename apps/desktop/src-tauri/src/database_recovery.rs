@@ -1,6 +1,6 @@
 //! Local owner recovery runs before a window or login is available. Only a
 //! failed startup check and the native tray can enter it. No webview command.
-mod check;
+pub(crate) mod check;
 
 use crate::engine::Engine;
 use crate::locale::{

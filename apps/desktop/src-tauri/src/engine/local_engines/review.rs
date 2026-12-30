@@ -14,6 +14,7 @@ pub(super) struct Session {
     app: AppHandle,
     label: String,
     pairing: String,
+    pub(super) workspace: String,
     active: Arc<AtomicBool>,
 }
 
@@ -46,14 +47,15 @@ fn review(origin: &str, code: &str) -> Result<Url> {
 }
 
 impl Running {
-    pub(super) fn invite(&mut self) -> Result<(String, Url)> {
+    pub(super) fn invite(&mut self, workspace: &str) -> Result<(String, Url)> {
+        if !self.rooms()?.iter().any(|room| room.id == workspace) {
+            return Err("changed");
+        }
         let invitation = self
             .process
-            .post("/api/op/devices.pair_start", json!({"role":"member","minutes":1}))
+            .post("/api/op/devices.pair_start", json!({"role":"member","minutes":1,"workspaces":[workspace]}))
             .ok_or("open")?;
-        if invitation["role"] != "member"
-            || !invitation["workspaces"].as_array().is_some_and(|rooms| rooms.len() == 1)
-        {
+        if invitation["role"] != "member" || invitation["workspaces"] != json!([workspace]) {
             return Err("open");
         }
         let pairing = invitation["id"].as_str().ok_or("open")?.to_owned();
@@ -61,15 +63,23 @@ impl Running {
         Ok((pairing, url))
     }
 
-    pub(super) fn prepare(&mut self, app: &AppHandle) -> Result<Launch> {
+    pub(super) fn prepare(&mut self, app: &AppHandle, workspace: String) -> Result<Launch> {
         if let Some(session) = &self.review {
+            if session.workspace != workspace {
+                return Err("close");
+            }
             return Ok(Launch { label: session.label.clone(), active: session.active.clone(), review: None });
         }
-        let (pairing, url) = self.invite()?;
+        let (pairing, url) = self.invite(&workspace)?;
         let label = format!("local-engine-{}", WINDOWS.fetch_add(1, Ordering::Relaxed));
         let active = Arc::new(AtomicBool::new(true));
-        self.review =
-            Some(Session { app: app.clone(), label: label.clone(), pairing, active: active.clone() });
+        self.review = Some(Session {
+            app: app.clone(),
+            label: label.clone(),
+            pairing,
+            workspace,
+            active: active.clone(),
+        });
         Ok(Launch { label, active, review: Some(url) })
     }
 

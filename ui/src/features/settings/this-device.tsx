@@ -216,7 +216,9 @@ export function ThisDevice({ navigation }: { navigation?: ReactNode }) {
       </SettingTarget>
       <Awake />
       <DeviceConnection />
-      <LocalEngines />
+      <SettingTarget className="empty:hidden" name="local-engines">
+        <LocalEngines />
+      </SettingTarget>
       <SettingTarget className="mb-10" name="access">
         <DeviceAccess />
       </SettingTarget>
