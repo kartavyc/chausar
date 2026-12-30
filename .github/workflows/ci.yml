@@ -31,6 +31,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - name: Verify catalog, architecture and phone client
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/arch_lint.py
+          python3 scripts/build_catalog_lock.py --check
+          node --test scripts/catalog-signature.test.mjs apps/mobile/tests/*.test.mjs
       - name: Linux packages for the desktop shell
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev

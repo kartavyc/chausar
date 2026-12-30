@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Check feature dependency declarations, layout file format and known secret patterns."""
+import json
+import subprocess
 import pathlib
 import re
 import sys
@@ -22,21 +24,22 @@ ALLOWED_FEATURE_DEPS = {
 
 
 def check_crate_boundaries() -> list[str]:
+    # Cargo resolves target-specific entries, package renames, build dependencies
+    # and workspace inheritance. No dependency downloads or build scripts.
+    metadata = json.loads(subprocess.check_output([
+        "cargo", "metadata", "--locked", "--offline", "--no-deps", "--format-version", "1",
+    ], cwd=ROOT))
     errors = []
-    for toml in sorted((ROOT / "crates").glob("*/Cargo.toml")):
-        text = toml.read_text()
-        m_name = re.search(r'^name\s*=\s*"([^"]+)"', text, re.M)
-        if not m_name:
+    for package in metadata["packages"]:
+        name = package["name"]
+        allowed = ALLOWED_FEATURE_DEPS.get(name, set())
+        if allowed is None:
             continue
-        crate_name = m_name.group(1)
-        if crate_name in INFRA_CRATES or ALLOWED_FEATURE_DEPS.get(crate_name, set()) is None:
-            continue
-        # Only inspect [dependencies], not [dev-dependencies]
-        deps_section = text.split("[dev-dependencies]")[0]
-        allowed = ALLOWED_FEATURE_DEPS.get(crate_name, set()) | INFRA_CRATES
-        for dep in re.findall(r'^(chausar-[a-z0-9_-]+)\s*=', deps_section, re.M):
-            if dep not in allowed:
-                errors.append(f"forbidden crate dependency: {crate_name} -> {dep}")
+        for dep in package["dependencies"]:
+            target = dep["name"]
+            if (dep["kind"] != "dev" and target.startswith("chausar-")
+                    and target not in INFRA_CRATES | allowed):
+                errors.append(f"forbidden crate dependency: {name} -> {target}")
     return errors
 
 
@@ -50,7 +53,7 @@ def check_frozen_migrations() -> list[str]:
         errors.append("layout.txt unexpectedly short")
     for line in lines:
         parts = line.split()
-        if len(parts) != 3 or len(parts[2]) != 64:
+        if len(parts) != 3 or not re.fullmatch(r"[0-9a-f]{64}", parts[2]) or not parts[1].isdigit():
             errors.append(f"malformed layout.txt line: {line}")
     return errors
 
@@ -62,16 +65,17 @@ def check_no_plaintext_secrets_in_src() -> list[str]:
         re.compile(r'ghp_[A-Za-z0-9]{36,}'),
         re.compile(r'-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----'),
     ]
-    for folder in ["crates", "apps"]:
-        for path in (ROOT / folder).rglob("*"):
-            if not path.is_file() or path.suffix not in {".rs", ".ts", ".tsx", ".js", ".mjs", ".py"}:
-                continue
-            if "tests" in path.parts or path.name.endswith(".test.mjs"):
-                continue
-            text = path.read_text(errors="ignore")
-            for pat in secret_patterns:
-                if pat.search(text):
-                    errors.append(f"possible hardcoded secret in {path.relative_to(ROOT)}")
+    files = subprocess.check_output(["git", "ls-files", "-z", "--", "apps", "crates", "ui/src"], cwd=ROOT)
+    for relative in files.decode().split("\0"):
+        path = ROOT / relative
+        if not path.is_file() or path.suffix not in {".rs", ".ts", ".tsx", ".js", ".mjs", ".py"}:
+            continue
+        if "tests" in path.parts or path.name.endswith(".test.mjs"):
+            continue
+        text = path.read_text(errors="ignore")
+        for pat in secret_patterns:
+            if pat.search(text):
+                errors.append(f"possible hardcoded secret in {path.relative_to(ROOT)}")
     return errors
 
 

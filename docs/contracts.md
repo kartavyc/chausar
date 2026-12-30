@@ -794,3 +794,11 @@ Each step is written down before the next one begins, and the workspace is never
 - The host owner can change `account.update_profile` using the `expected_updated_at` from `account.profile`. This is a server display profile. It never changes an email identity. A changed revision invalidates the review. The profile image address is optional metadata. The desktop does not download it.
 - `account.sessions` and `account.revoke_session` list and end access on the local host. Device names can repeat, so review the device ID before disconnecting. Email session expiry and paired device revocation remain distinct.
 - The owner can issue an automation credential through `account.issue_machine_token` for one active workspace and the member or viewer role. The default lifetime is 24 hours. The response is the sole opportunity to save the credential privately. The server stores a digest. The token is bound to the original role and workspace. A role change, inactive workspace, removed grant, server restore or expiry invalidates the credential. The live server closes sockets at expiry. Use `account.machine_tokens` to review, then `account.revoke_machine_token` to disconnect. Never put an issued token in a chat.
+
+### Catalog release evidence
+
+Run `python3 scripts/build_catalog_lock.py` after reviewing a package change. The CI check rebuilds the inventory and skill hashes and rejects a mismatch. The signed bytes are the UTF-8 prefix `chausar/catalog/v1`, a zero byte, the exact manifest file, a zero byte and the exact skill lock file. Both JSON files use trailing line feeds.
+
+On a release tag, setting the repository variable `CATALOG_PUBLIC_KEY` to an independently pinned Ed25519 public PEM enables the catalog release job. Configure the matching PKCS#8 PEM using the release secret `CATALOG_SIGNING_KEY`. A mismatch fails the job. With no configured public key the job is skipped. Never take a verification key from a downloaded bundle.
+
+Verify the checked-out catalog with the independent public PEM in `CATALOG_PUBLIC_KEY` and run `node scripts/catalog-signature.mjs verify ledger/catalog.sig`. The command checks the package files and both ledgers, then verifies the detached release signature. A catalog signature does not grant permission to install anything. Each installation still requires the existing review.

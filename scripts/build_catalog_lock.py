@@ -22,7 +22,9 @@ def hash_dir(folder: pathlib.Path) -> tuple[str, dict[str, str]]:
     files: dict[str, str] = {}
     h = hashlib.sha256()
     for p in sorted(folder.rglob("*")):
-        if p.is_file() and not p.name.startswith("."):
+        if p.is_symlink():
+            raise ValueError(f"catalog links are not permitted: {p}")
+        if p.is_file():
             rel = p.relative_to(folder).as_posix()
             data = p.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
@@ -35,10 +37,15 @@ def build() -> tuple[dict, dict]:
     skills_lock: dict[str, dict] = {}
     packages: list[dict] = []
     for kind_dir in sorted(p for p in CATALOG.iterdir() if p.is_dir()):
+        if kind_dir.is_symlink():
+            raise ValueError(f"catalog links are not permitted: {kind_dir}")
         kind = kind_dir.name
         for pkg_dir in sorted(p for p in kind_dir.iterdir() if p.is_dir()):
+            if pkg_dir.is_symlink():
+                raise ValueError(f"catalog links are not permitted: {pkg_dir}")
             pkg_hash, files = hash_dir(pkg_dir)
-            assert files, f"empty catalog package {pkg_dir}"
+            if not files:
+                raise ValueError(f"empty catalog package {pkg_dir}")
             entry = {
                 "kind": kind,
                 "id": pkg_dir.name,
@@ -77,7 +84,7 @@ def main() -> int:
             print("FAIL: ledger/skills-lock.json is out of date", file=sys.stderr)
             return 1
         if not MANIFEST_FILE.exists() or MANIFEST_FILE.read_text() != manifest_text:
-            print("FAIL: catalog/catalog-manifest.json is out of date", file=sys.stderr)
+            print("FAIL: ledger/catalog-manifest.json is out of date", file=sys.stderr)
             return 1
         print(f"OK: {manifest_doc['package_count']} catalog packages and {lock_doc['skill_count']} locked skills verified")
         return 0

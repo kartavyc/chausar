@@ -12,6 +12,29 @@ on:
 permissions:
   contents: read
 jobs:
+  catalog:
+    if: vars.CATALOG_PUBLIC_KEY != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Verify packages and sign this edition
+        env:
+          CATALOG_PUBLIC_KEY: ${{ vars.CATALOG_PUBLIC_KEY }}
+          CATALOG_SIGNING_KEY: ${{ secrets.CATALOG_SIGNING_KEY }}
+        run: node scripts/catalog-signature.mjs sign ledger/catalog.sig
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: chausar-catalog
+          path: |
+            catalog/
+            ledger/catalog-manifest.json
+            ledger/skills-lock.json
+            ledger/catalog.sig
   desktop:
     strategy:
       fail-fast: false
