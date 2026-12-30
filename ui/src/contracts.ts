@@ -4569,6 +4569,12 @@ export type Dashboard = {
   updated_at: number;
 };
 
+export type DashboardExport = {
+  id: string;
+  /** Language for the report labels. Defaults to English. */
+  language?: ReportLanguage;
+};
+
 export type DashboardLinkStatus = {
   mode: LinkMode;
   revision: string;
@@ -14321,6 +14327,8 @@ export type PreviewRemoval = {
 
 export type PreviewRequest = {
   id: string;
+  /** Use the same report language for preview and publication. Defaults to English. */
+  language?: ReportLanguage;
   protection?: LinkProtection | null;
 };
 
@@ -14975,6 +14983,8 @@ export type ProvisionedMember = {
 
 export type Publish = {
   id: string;
+  /** Use the same report language for preview and publication. Defaults to English. */
+  language?: ReportLanguage;
   /** Omit only for anyone-with-the-link access. Match the preview exactly. */
   protection?: LinkProtection | null;
   /** `content` from `dashboards.publish_preview`. Publishing is refused if the page has changed. */
@@ -16086,6 +16096,9 @@ export type Report3 = {
   /** Saved reports keep the text originally written. These bookings have since entered or left review, or stopped counting. */
   changed_interviews?: string[];
 };
+
+/** Only the report's own labels change. Saved prose, titles and data are never translated. */
+export type ReportLanguage = "en" | "hi";
 
 export type ReportPreview = {
   html: string;
@@ -24690,7 +24703,7 @@ export interface Ops {
   /** Draft a dashboard from a request (write) */
   "dashboards.draft": { input: DraftIn; output: Drafted };
   /** Export as a report (read) */
-  "dashboards.export": { input: Id3; output: Html };
+  "dashboards.export": { input: DashboardExport; output: Html };
   /** Start from a template (write) */
   "dashboards.from_template": { input: FromTemplate; output: Dashboard };
   /** Open a dashboard (read) */
