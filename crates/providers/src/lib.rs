@@ -21,6 +21,7 @@ pub mod process;
 mod rpc;
 pub mod runtime;
 mod schema;
+mod sessions;
 pub mod started;
 pub mod testkit;
 pub mod workspace_rules;

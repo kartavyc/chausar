@@ -14,12 +14,14 @@ mod account;
 pub(crate) use account::owner_key;
 mod answers;
 mod health;
+mod idle;
 mod items;
 mod login;
 pub(crate) mod managed;
 mod reach;
 pub mod recovery;
 mod server;
+mod thread;
 
 use crate::private::Private;
 use crate::process::Launch;
@@ -29,6 +31,7 @@ use crate::{fault, paths, schema};
 use async_trait::async_trait;
 use chausar_kernel::{Error, Ms, Result};
 use health::limits;
+use idle::Lease;
 use items::{Finish, Mapper};
 use login::Login;
 use serde_json::{Value, json};
@@ -37,6 +40,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use thread::Leave;
 use tokio::sync::{Mutex, mpsc, watch};
 
 pub const ID: &str = "codex";
@@ -69,6 +73,7 @@ fn system() -> Option<PathBuf> {
 
 pub struct Codex {
     named: Option<account::Named>,
+    primary: Option<chausar_kernel::Db>,
     pub(crate) clock: chausar_kernel::Clock,
     pub(crate) copies: Option<managed::Copies>,
     /// A fixed program, for tests and odd installs. Otherwise it is looked for.
@@ -81,39 +86,6 @@ pub struct Codex {
     /// How long the app server stays without work before it is ended. The next need starts it again
     /// and its conversations are where they were, in its folder.
     idle: Duration,
-}
-/// Ends the app server once nobody has used it for `idle`: no turn holds it and no sign-in waits.
-/// Whoever needs it next starts a new one.
-async fn end_when_idle(
-    live: std::sync::Weak<Mutex<Option<Arc<Server>>>>,
-    server: std::sync::Weak<Server>,
-    idle: Duration,
-) {
-    let look = (idle / 4).clamp(Duration::from_millis(20), Duration::from_secs(30));
-    let mut quiet_since = tokio::time::Instant::now();
-    loop {
-        tokio::time::sleep(look).await;
-        let (Some(live), Some(s)) = (live.upgrade(), server.upgrade()) else { return };
-        if s.peer.is_gone() {
-            return;
-        }
-        // Ours and the one in `live`: anything more is a turn or a call in progress.
-        if Arc::strong_count(&s) > 2 || s.signing_in() {
-            quiet_since = tokio::time::Instant::now();
-            continue;
-        }
-        if quiet_since.elapsed() < idle {
-            continue;
-        }
-        let mut held = live.lock().await;
-        if held.as_ref().is_some_and(|h| Arc::ptr_eq(h, &s)) && Arc::strong_count(&s) == 2 {
-            held.take();
-            drop(held);
-            tracing::debug!("Codex had nothing to do, so it was ended");
-            s.peer.stop();
-            return;
-        }
-    }
 }
 
 /// Long enough for a conversation's next message, short enough that nothing runs all day for nothing.
@@ -139,6 +111,7 @@ impl Codex {
         };
         Self {
             named: None,
+            primary: None,
             clock: Default::default(),
             copies: None,
             program,
@@ -152,6 +125,7 @@ impl Codex {
     pub fn at(program: Option<Launch>, home: PathBuf) -> Self {
         Self {
             named: None,
+            primary: None,
             clock: Default::default(),
             copies: None,
             program,
@@ -193,24 +167,31 @@ impl Codex {
         }
         Ok(Some(l))
     }
-    async fn server(&self) -> Result<Arc<Server>> {
-        let mut live = self.live.lock().await;
-        self.check_registered()?;
-        self.check_folder()?;
-        if let Some(s) = live.as_ref().filter(|s| !s.peer.is_gone()) {
-            return Ok(s.clone());
-        }
+    async fn server(&self) -> Result<Arc<Lease>> {
+        let mut live = loop {
+            let slot = self.live.lock().await;
+            self.check_registered()?;
+            self.check_folder()?;
+            let Some(s) = slot.as_ref().filter(|s| !s.peer.is_gone()) else { break slot };
+            if !s.retiring() {
+                return Ok(s.lease());
+            }
+            // Cleanup owns the shutdown, even if this waiter is cancelled.
+            let gone = s.peer.gone();
+            drop(slot);
+            gone.cancelled().await;
+        };
         paths::load().await;
         let launch = self.launch().await?.ok_or_else(|| fault::not_installed(ID, NAME))?;
         crate::private::only_ours(self.home())?;
         let s = Server::start(&launch, self.changed.clone(), self.named.is_some()).await?;
         *live = Some(s.clone());
-        tokio::spawn(end_when_idle(Arc::downgrade(&self.live), Arc::downgrade(&s), self.idle));
-        Ok(s)
+        let lease = s.lease();
+        self.watch_idle(&s);
+        Ok(lease)
     }
 
-    /// Load the conversation for this turn, or start one. Returns its id, whether it is new, and
-    /// the model in use.
+    /// Reserve the conversation before loading it, or follow a new one before publishing its id.
     async fn open(
         &self,
         login: &Login,
@@ -218,7 +199,7 @@ impl Codex {
         private: &Path,
         context: &DispatchGuard,
         reopen: Option<&recovery::Reopen>,
-    ) -> Result<(String, bool, Option<String>)> {
+    ) -> Result<(Leave, mpsc::UnboundedReceiver<Note>, bool, Option<String>)> {
         let s = &login.server;
         let mut config = s.settings(req.mcp.as_ref(), req.network, req.own_tools);
         if let (Some(all), Value::Object(rules)) = (config.as_object_mut(), reach::rules(req, private)) {
@@ -229,39 +210,40 @@ impl Codex {
         if let Some(m) = &req.model {
             p["model"] = m.as_str().into();
         }
-        if let Some(old) = req.session.as_deref().filter(|s| !ours(s)) {
+        if req.session.as_deref().is_some_and(|s| !ours(s)) {
             tracing::info!(
-                session = old,
                 "a Codex conversation from the owner's own folder; starting anew from our messages"
             );
         }
         if let Some((thread, _)) = req.session.as_deref().filter(|s| ours(s)).map(split) {
+            let (guard, news) = Leave::follow(s, thread)?;
             let mut again = p.clone();
             again["threadId"] = thread.into();
             again["excludeTurns"] = true.into();
             match s.call_guarded("thread/resume", again, context).await {
                 Ok(r) if !reach::took(&r, req) => return Err(fault::no_rules(ID, NAME)),
                 Ok(r) if r["thread"]["id"] != thread => return Err(fault::stopped()),
-                Ok(r) => return Ok((thread.into(), false, text(&r["model"]))),
+                Ok(r) => return Ok((guard, news, false, text(&r["model"]))),
                 // No turn/start has been sent. Unload the old tool token before
                 // allowing a new attempt. An unconfirmed unload is ambiguous.
                 Err(CallError::Timeout) if reopen.is_some() => {
-                    let released = s
-                        .call("thread/unsubscribe", json!({"threadId":thread}))
-                        .await
-                        .map_err(|_| fault::down(ID, NAME))?;
-                    if released["status"] != "unsubscribed" {
+                    if !guard.now().await {
                         return Err(fault::down(ID, NAME));
                     }
                     return Err(fault::down(ID, NAME).data(json!({
                         "provider": ID, "reason": fault::reason::REOPEN_TIMEOUT
                     })));
                 }
-                Err(e) if reopen.is_some_and(|r| r.retry) => return Err(failed(e, &s.peer)),
-                // Deleted, archived or from another computer: carry on in a new one.
                 Err(CallError::Refused(e)) => {
-                    tracing::info!(error = %e.message, "Codex session could not be resumed");
+                    guard.unopened();
+                    if reopen.is_some_and(|r| r.retry) || !thread::missing(&e.message, thread) {
+                        return Err(failed(CallError::Refused(e), &s.peer));
+                    }
                     login.verify(&req.cancel).await?;
+                }
+                Err(CallError::Blocked(e)) => {
+                    guard.unopened();
+                    return Err(e);
                 }
                 Err(e) => return Err(failed(e, &s.peer)),
             }
@@ -278,11 +260,12 @@ impl Codex {
             }
             _ => failed(e, &s.peer),
         })?;
+        let id = text(&r["thread"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "thread without an id"))?;
+        let (guard, news) = Leave::follow(s, &id)?;
         if !reach::took(&r, req) {
             return Err(fault::no_rules(ID, NAME));
         }
-        let id = text(&r["thread"]["id"]).ok_or_else(|| fault::protocol(ID, NAME, "thread without an id"))?;
-        Ok((id, true, text(&r["model"])))
+        Ok((guard, news, true, text(&r["model"])))
     }
 
     /// When the plan's limit that stopped us resets.
@@ -377,37 +360,6 @@ fn dispatch_guard(
     }))
 }
 
-/// Whatever happens to the turn, even if its future is dropped: stop it and unload the thread.
-struct Leave {
-    server: Arc<Server>,
-    thread: String,
-    turn: Option<String>,
-}
-impl Leave {
-    async fn now(mut self) {
-        self.turn = None;
-        let thread = std::mem::take(&mut self.thread);
-        leave(&self.server, &thread, None).await;
-    }
-}
-async fn leave(s: &Server, thread: &str, turn: Option<String>) {
-    if let Some(t) = turn {
-        let _ = s.call("turn/interrupt", json!({ "threadId": thread, "turnId": t })).await;
-    }
-    let _ = s.call("thread/unsubscribe", json!({ "threadId": thread })).await;
-    s.unfollow(thread);
-}
-impl Drop for Leave {
-    fn drop(&mut self) {
-        if !self.thread.is_empty()
-            && let Ok(rt) = tokio::runtime::Handle::try_current()
-        {
-            let (s, thread, turn) = (self.server.clone(), std::mem::take(&mut self.thread), self.turn.take());
-            rt.spawn(async move { leave(&s, &thread, turn).await });
-        }
-    }
-}
-
 #[async_trait]
 impl Runtime for Codex {
     fn prompt_tool(&self, operation: &str) -> String {
@@ -443,19 +395,34 @@ impl Runtime for Codex {
         }
         let s = self.server().await?;
         let (thread, _) = split(session);
-        let p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, true) });
-        s.call("thread/resume", p).await.map_err(|e| failed(e, &s.peer))?;
-        let Some(mut news) = s.follow(thread) else {
-            return Err(Error::conflict("Codex is already working in this conversation."));
-        };
-        let guard = Leave { server: s.clone(), thread: thread.into(), turn: None };
-        s.call("thread/compact/start", json!({ "threadId": thread }))
+        let login = Login::read(s.clone(), self.changed.subscribe()).await?;
+        self.check_login(&login.account, false)?;
+        let dispatch = login.guard();
+        let (mut guard, mut news) = Leave::follow(&s, thread)?;
+        let p = json!({ "threadId": thread, "excludeTurns": true, "approvalPolicy": "never", "sandbox": "read-only", "config": s.settings(None, false, false) });
+        let resumed = s.call_guarded("thread/resume", p, &dispatch).await.map_err(|e| failed(e, &s.peer))?;
+        if resumed["thread"]["id"] != thread {
+            return Err(fault::stopped());
+        }
+        login.verify(&Default::default()).await?;
+        self.check_login(&login.account, false)?;
+        let started = s
+            .call_guarded("thread/compact/start", json!({ "threadId": thread }), &dispatch)
             .await
             .map_err(|e| failed(e, &s.peer))?;
-        let mut map = Mapper::default();
+        guard.turn = text(&started["turn"]["id"]);
+        let mut map = guard.turn.as_deref().map(Mapper::of).unwrap_or_default();
         let wait = async {
             while let Some(note) = news.recv().await {
                 let Note::Event(method, params) = note else { continue };
+                if guard.turn.is_none() {
+                    if method != "turn/started" {
+                        continue;
+                    }
+                    guard.turn = text(&params["turn"]["id"]).or_else(|| text(&params["turnId"]));
+                    let Some(turn) = guard.turn.as_deref() else { continue };
+                    map = Mapper::of(turn);
+                }
                 if let (_, Some(f)) = map.on(&method, &params) {
                     return Some(f);
                 }
@@ -463,13 +430,16 @@ impl Runtime for Codex {
             None
         };
         let finish = tokio::time::timeout(Duration::from_secs(300), wait).await;
+        let finished = matches!(finish, Ok(Some(_)));
         let out = match finish {
             Ok(Some(Finish::Completed)) => Ok(Some(session_of(thread, STALE))),
             Ok(Some(Finish::Failed(e))) => Err(self.explain(&s, &e, None).await),
             Ok(_) => Err(fault::lost(ID, NAME)),
             Err(_) => Err(fault::down(ID, NAME).detail("compaction took over five minutes")),
         };
-        guard.now().await;
+        if finished {
+            guard.now().await;
+        }
         out
     }
 
@@ -487,8 +457,9 @@ impl Runtime for Codex {
             let login = Login::read(s.clone(), self.changed.subscribe()).await?;
             self.check_login(&login.account, false)?;
         }
+        let (guard, _news) = Leave::follow(&s, split(session).0)?;
         let thread = json!({ "threadId": split(session).0 });
-        match s.call("thread/delete", thread.clone()).await {
+        let result = match s.call("thread/delete", thread.clone()).await {
             Ok(_) => Ok(SessionRemoval::Deleted),
             Err(CallError::Refused(e)) if e.code == -32601 => match s.call("thread/archive", thread).await {
                 Ok(_) => Ok(SessionRemoval::Archived),
@@ -505,7 +476,9 @@ impl Runtime for Codex {
                 Ok(SessionRemoval::Retained)
             }
             Err(e) => Err(failed(e, &s.peer)),
-        }
+        };
+        guard.unopened();
+        result
     }
 }
 
@@ -531,8 +504,12 @@ impl Codex {
                  If waiting_for_owner is returned, end the turn and wait for the result. Do not repeat the call.",
             );
         }
-        let s = self.server().await?;
-        let login = Login::read(s.clone(), self.changed.subscribe()).await?;
+        let login = tokio::select! {
+            biased;
+            _ = req.cancel.cancelled() => return Err(fault::stopped()),
+            login = async { Login::read(self.server().await?, self.changed.subscribe()).await } => login?,
+        };
+        let s = login.server.clone();
         let account = &login.account;
         self.check_login(account, false)?;
         req.tools.check_codex_login(recovery::identity(account).as_ref().map(|(_, label)| label.as_str()))?;
@@ -549,14 +526,12 @@ impl Codex {
         };
         let context = dispatch_guard(&req, reopen.clone(), login.clone(), false)?;
         let private = Private::new()?;
-        let (thread, fresh, model) = tokio::select! {
-            r = self.open(&login, &req, private.path(), &context, reopen.as_deref()) => r?,
+        let (mut guard, mut news, fresh, model) = tokio::select! {
+            biased;
             _ = req.cancel.cancelled() => return Err(fault::stopped()),
+            r = self.open(&login, &req, private.path(), &context, reopen.as_deref()) => r?,
         };
-        let Some(mut news) = s.follow(&thread) else {
-            return Err(Error::conflict("Codex is already working in this conversation."));
-        };
-        let mut guard = Leave { server: s.clone(), thread: thread.clone(), turn: None };
+        let thread = guard.thread.clone();
 
         let known = req.session.as_deref().map(split).filter(|_| !fresh).map(|(_, m)| m.to_string());
         let now = mark(&req.system);

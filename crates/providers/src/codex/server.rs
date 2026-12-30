@@ -24,14 +24,22 @@ pub enum Note {
     PrivateInput { turn: String },
 }
 
+#[derive(Default)]
+struct SignIn {
+    pending: Option<String>,
+    // A completion can reach the dispatcher before login/start wakes its caller.
+    completed: Option<String>,
+}
+
 pub struct Server {
     pub peer: Arc<Peer>,
+    pub(super) activity: watch::Sender<super::idle::Activity>,
     pub version: Option<String>,
     routes: Mutex<HashMap<String, mpsc::UnboundedSender<Note>>>,
     /// MCP servers from the owner's own Codex settings, which Chausar's runs must not inherit.
     theirs: Vec<String>,
     models: Mutex<Option<(Instant, Vec<ModelInfo>)>>,
-    login: Mutex<Option<String>>,
+    login: Mutex<SignIn>,
     auth_mode: Mutex<Option<Value>>,
     changed: watch::Sender<u64>,
 }
@@ -79,6 +87,7 @@ impl Server {
         let server = Arc::new(Server {
             peer,
             version,
+            activity: watch::Sender::new(Default::default()),
             routes: Mutex::default(),
             theirs: theirs.unwrap_or_default(),
             models: Mutex::default(),
@@ -230,10 +239,12 @@ impl Server {
 
     /// A sign-in was started here and has not finished.
     pub fn signing_in(&self) -> bool {
-        lock(&self.login).is_some()
+        lock(&self.login).pending.is_some()
     }
     pub fn expect_login(&self, id: Option<String>) -> Option<String> {
-        std::mem::replace(&mut *lock(&self.login), id)
+        let mut login = lock(&self.login);
+        let early = login.completed.take();
+        std::mem::replace(&mut login.pending, id.filter(|id| Some(id) != early.as_ref()))
     }
 }
 impl Drop for Server {
@@ -334,9 +345,15 @@ impl Server {
     fn note(&self, method: String, params: Value) {
         match method.as_str() {
             "account/login/completed" => {
-                let mine = lock(&self.login)
-                    .take_if(|l| params["loginId"].is_null() || params["loginId"] == l.as_str());
+                let mine = {
+                    let mut login = lock(&self.login);
+                    if login.pending.is_none() {
+                        login.completed = super::text(&params["loginId"]);
+                    }
+                    login.pending.take_if(|l| params["loginId"].is_null() || params["loginId"] == l.as_str())
+                };
                 if mine.is_some() || params["success"] == true {
+                    self.login_ended();
                     self.changed.send_modify(|n| *n += 1);
                     lock(&self.models).take();
                 }

@@ -44,7 +44,12 @@ fn fixture() {
             let method = m["method"].as_str().unwrap();
             let result = match method {
                 "initialize" => json!({ "protocolVersion": 1, "authMethods": [], "agentCapabilities": {
-                    "sessionCapabilities": { "resume": {} } } }),
+                    "sessionCapabilities": { "resume": {}, "delete": {} } } }),
+                "session/resume" if role == "refused" => {
+                    io.say(json!({ "jsonrpc": "2.0", "id": m["id"],
+                        "error": { "code": -32603, "message": "account unavailable" } }));
+                    continue;
+                }
                 "session/resume" if role == "forgotten" => {
                     io.say(json!({ "jsonrpc": "2.0", "id": m["id"],
                         "error": { "code": -32602, "message": "session not found" } }));
@@ -60,7 +65,7 @@ fn fixture() {
                 }
                 "session/prompt" if text == Some("/compact".into()) => {
                     match role {
-                        "shortens" => {
+                        "shortens" | "saving" => {
                             // It must not matter what it says or asks for while it works.
                             io.say(json!({ "jsonrpc": "2.0", "id": "ask", "method": "session/request_permission",
                                 "params": { "sessionId": "fixture", "toolCall": { "toolCallId": "t", "kind": "execute" },
@@ -107,6 +112,14 @@ fn fixture() {
                 );
                 update(io, "fixture", json!({ "sessionUpdate": "usage_update", "used": 900, "size": 1000 }));
             }
+        }
+        if role == "saving" {
+            let log = PathBuf::from(std::env::var_os("FIXTURE_LOG").unwrap());
+            std::fs::write(log.with_extension("saving"), "").unwrap();
+            while !log.with_extension("release").exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            std::fs::write(log.with_extension("saved"), "").unwrap();
         }
     });
 }
@@ -246,4 +259,43 @@ async fn no_success_is_claimed_without_word_of_it() {
     // Switched off, nothing it said counts any more.
     d.acp.clear().await;
     assert!(!d.acp.capabilities().compact);
+}
+
+#[tokio::test]
+async fn an_opencode_session_cannot_be_shortened_or_reopened_while_it_is_saving() {
+    let d = Desk::new("saving", "opencode");
+    let (mut req, _steer) = request("First", &d.work, Tools::none());
+    req.model = Some(CHOSEN.into());
+    let acp = d.acp.clone();
+    let task = tokio::spawn(async move { acp.turn(req, collect().0).await });
+    support::until("the session saving", 5, || d.log.with_extension("saving").exists()).await;
+    let session = "fixture#0";
+    assert_eq!(d.acp.compact(session).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.acp.forget(session).await.unwrap_err().code, Code::Conflict);
+    let (mut req, _steer) = request("Second", &d.work, Tools::none());
+    req.session = Some(session.into());
+    assert_eq!(d.acp.turn(req, collect().0).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(d.heard().iter().filter(|m| m["method"] == "initialize").count(), 1);
+    std::fs::write(d.log.with_extension("release"), "").unwrap();
+    let first = task.await.unwrap().unwrap().session.unwrap();
+    assert!(d.log.with_extension("saved").exists());
+    let shorter = d.acp.compact(&first).await.unwrap().unwrap();
+    d.say("Second", Some(shorter)).await;
+    assert_eq!(d.commands(), 1);
+    assert_eq!(d.heard().iter().filter(|m| m["method"] == "session/prompt").count(), 3);
+}
+
+#[tokio::test]
+async fn a_refusal_does_not_start_a_fresh_paid_request_or_resend_history() {
+    let d = Desk::new("refused", "opencode");
+    let first = d.say("First", None).await.session.unwrap();
+    assert!(d.acp.compact(&first).await.is_err());
+    let (mut req, _steer) = request("Second", &d.work, Tools::none());
+    req.history.push(Past { text: "Private order".into(), from_agent: false });
+    req.session = Some(first);
+    assert!(d.acp.turn(req, collect().0).await.is_err());
+    let heard = d.heard();
+    assert_eq!(heard.iter().filter(|m| m["method"] == "session/new").count(), 1);
+    assert_eq!(heard.iter().filter(|m| m["method"] == "session/prompt").count(), 1);
+    assert!(!json!(heard).to_string().contains("Private order"));
 }

@@ -70,6 +70,7 @@ pub struct Acp {
     /// How long the program may wait for the owner to answer one of its requests.
     ask_for: Duration,
     shortening: Mutex<shorten::Shortening>,
+    sessions: crate::sessions::Sessions,
 }
 
 struct Live {
@@ -103,6 +104,10 @@ fn split(session: &str) -> (&str, &str) {
     session.rsplit_once('#').unwrap_or((session, ""))
 }
 
+fn missing_session(error: &RpcError) -> bool {
+    error.code == -32002 || (error.code == -32602 && error.message.eq_ignore_ascii_case("session not found"))
+}
+
 impl Acp {
     /// `place` is where it may keep things between turns.
     pub fn new(about: Program, fixed: Option<Launch>, place: PathBuf) -> Self {
@@ -115,7 +120,11 @@ impl Acp {
             known: Mutex::default(),
             ask_for: ASK_FOR,
             shortening: Mutex::default(),
+            sessions: Default::default(),
         }
+    }
+    fn claim(&self, id: Option<&str>) -> Result<crate::sessions::Claim> {
+        self.sessions.claim(id, || Error::conflict("Wait for the other requests to finish, then try again."))
     }
     /// Another wait for the owner's answer, for tests.
     pub fn with_ask_for(mut self, wait: Duration) -> Self {
@@ -450,16 +459,24 @@ impl Runtime for Acp {
         if self.known().hello.is_some_and(|h| !deletes(&h)) {
             return Ok(false); // It has no way to be told.
         }
+        let id = split(session).0;
+        let mut busy = self.claim(Some(id))?;
         let mut live = self.open(Errand::default()).await?;
         if !deletes(&live.hello) {
             return Ok(false);
         }
-        let id = split(session).0;
-        match Self::call(&mut live, "session/delete", json!({ "sessionId": id }), QUICK).await {
+        busy.until_exit(live.peer.gone());
+        let result = match Self::call(&mut live, "session/delete", json!({ "sessionId": id }), QUICK).await {
             Ok(_) => Ok(true),
             Err(CallError::Refused(e)) if e.code == -32002 => Ok(true),
             Err(e) => Err(self.explain(&live, e).await),
+        };
+        if result.is_ok() {
+            live.peer.finish(Duration::from_secs(5)).await;
+        } else {
+            live.peer.stop_and_wait().await;
         }
+        result
     }
 }
 

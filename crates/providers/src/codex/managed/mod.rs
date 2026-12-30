@@ -157,7 +157,6 @@ impl Library {
 }
 
 pub(crate) struct Copies {
-    pub(super) primary: Option<chausar_kernel::Db>,
     root: PathBuf,
     job: Mutex<Option<Arc<Progress>>>,
     changing: tokio::sync::Mutex<()>,
@@ -196,7 +195,7 @@ impl Codex {
 
 impl Copies {
     pub fn new(root: PathBuf) -> Self {
-        Self { primary: None, root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
+        Self { root, job: Mutex::default(), changing: tokio::sync::Mutex::new(()) }
     }
 
     fn library(&self) -> Result<Library> {

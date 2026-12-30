@@ -57,7 +57,7 @@ pub struct Claude {
     /// Its own settings folder, never the owner's `~/.claude`: everything there shows up in the
     /// owner's own lists, and its sign-in would be theirs.
     home: Home,
-    busy: Arc<Mutex<HashSet<String>>>,
+    busy: crate::sessions::Sessions,
     /// Which installed program was found too old, or not.
     age: Mutex<Option<(health::Installed, bool)>>,
     /// The file the last check found too old, so a mere look does not forget it.
@@ -94,14 +94,6 @@ fn ours(session: &str) -> bool {
     session.split('#').next().is_some_and(|id| id.ends_with(OURS))
 }
 
-/// One program per conversation at a time, whatever happens to the turn.
-struct Busy(Arc<Mutex<HashSet<String>>>, String);
-impl Drop for Busy {
-    fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.1);
-    }
-}
-
 /// How one run of the program ended.
 enum End {
     MissingSession,
@@ -121,7 +113,7 @@ impl Claude {
         Self {
             program,
             home,
-            busy: Arc::default(),
+            busy: Default::default(),
             age: Mutex::default(),
             old: Mutex::default(),
             prompt_cache: None,
@@ -132,7 +124,7 @@ impl Claude {
         Self {
             program,
             home: Home::Kept(home),
-            busy: Arc::default(),
+            busy: Default::default(),
             age: Mutex::default(),
             old: Mutex::default(),
             prompt_cache: None,
@@ -187,11 +179,8 @@ impl Claude {
         }
         Ok(program)
     }
-    fn claim(&self, id: &str) -> Result<Busy> {
-        if !self.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(id.into()) {
-            return Err(Error::conflict("Claude Code is already working in this conversation."));
-        }
-        Ok(Busy(self.busy.clone(), id.into()))
+    fn claim(&self, id: Option<&str>) -> Result<crate::sessions::Claim> {
+        self.busy.claim(id, || Error::conflict("Claude Code is already working in this conversation."))
     }
     fn program(&self) -> Result<Launch> {
         if let Some(p) = &self.program {
@@ -212,11 +201,13 @@ impl Claude {
         late: &mut Vec<Input>,
         receipts: &mut Steering,
         attached: &Private,
+        busy: &mut crate::sessions::Claim,
     ) -> Result<End> {
         let (p, mut news) = Process::start(launch).map_err(|e| match e.code {
             Code::Missing => fault::not_installed(ID, NAME),
             _ => e,
         })?;
+        busy.until_exit(p.gone());
         // Messages nobody has answered yet.
         let mut open: Vec<(String, Vec<Input>, Option<usize>)> = vec![];
         let resume = req.session.as_deref().map(split);
@@ -263,6 +254,9 @@ impl Claude {
                         let known = story.session.is_some();
                         for mut e in story.on(&v) {
                             if let TurnEvent::Started { session, .. } = &mut e {
+                                if let Some(id) = &story.session {
+                                    busy.include(id)?;
+                                }
                                 let before = req.session.as_deref().map(|s| split(s).1).unwrap_or_default();
                                 *session = story.session.as_deref().map(|id| join(id, &before));
                             }
@@ -459,14 +453,11 @@ impl Runtime for Claude {
         req.model = req.model.take().filter(|m| m != "default");
         // A conversation from the owner's own folder is not ours to go on with: a new one is told
         // our messages instead.
-        if let Some(old) = req.session.take_if(|s| !ours(s)) {
-            tracing::info!(
-                old = split(&old).0,
-                "a Claude Code conversation from before its own folder, starting anew"
-            );
+        if req.session.take_if(|s| !ours(s)).is_some() {
+            tracing::info!("a Claude Code conversation from before its own folder, starting anew");
         }
         let mut resume = req.session.clone();
-        let _busy = resume.as_deref().map(|s| self.claim(split(s).0)).transpose()?;
+        let mut busy = self.claim(resume.as_deref().map(|s| split(s).0))?;
         let names: Vec<_> = match &req.mcp {
             Some(_) => req.tools.tools().await?,
             None => vec![],
@@ -489,7 +480,7 @@ impl Runtime for Claude {
             story.names =
                 names.iter().map(|t| (wire_name(&t.name), (t.name.clone(), t.title.clone()))).collect();
             let end = self
-                .run(&launch, first, &mut req, &events, &mut story, &mut late, receipts, &attached)
+                .run(&launch, first, &mut req, &events, &mut story, &mut late, receipts, &attached, &mut busy)
                 .await?;
             let (result, said) = match &end {
                 End::Result(v) => {
@@ -560,7 +551,7 @@ impl Runtime for Claude {
         if !ours(session) || !history::valid_id(id) {
             return Ok(None);
         }
-        let _busy = self.claim(id)?;
+        let mut busy = self.claim(Some(id))?;
         let program = self.checked_launch().await?;
         let (_keep, steer) = mpsc::channel(1);
         // The conversation belongs to the folder it was held in.
@@ -595,7 +586,17 @@ impl Runtime for Claude {
         let ask = vec![json!({ "type": "text", "text": "/compact" })];
         let mut late = vec![];
         let mut receipts = Steering::default();
-        let run = self.run(&launch, ask, &mut req, &events, &mut story, &mut late, &mut receipts, &attached);
+        let run = self.run(
+            &launch,
+            ask,
+            &mut req,
+            &events,
+            &mut story,
+            &mut late,
+            &mut receipts,
+            &attached,
+            &mut busy,
+        );
         let end = tokio::time::timeout(Duration::from_secs(600), run).await;
         match end.map_err(|_| fault::down(ID, NAME).detail("compaction took over ten minutes"))?? {
             End::Result(v)
@@ -636,7 +637,12 @@ impl Runtime for Claude {
         }
         let id = split(session).0.to_owned();
         let home = self.home().to_owned();
-        tokio::task::spawn_blocking(move || history::remove(&home, &id)).await?
+        let busy = self.claim(Some(&id))?;
+        tokio::task::spawn_blocking(move || {
+            let _busy = busy;
+            history::remove(&home, &id)
+        })
+        .await?
     }
 }
 

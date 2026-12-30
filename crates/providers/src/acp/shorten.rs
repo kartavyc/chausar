@@ -140,9 +140,11 @@ impl Acp {
         if !self.can_shorten() || told.ends_with(HELD) {
             return Ok(None);
         }
+        let mut busy = self.claim(Some(id))?;
         let room = self.shortening().rooms.iter().find(|r| r.session == id).cloned();
         let Some(room) = room.filter(|r| r.cwd.is_dir()) else { return Ok(None) };
         let mut live = self.open(Errand { cwd: Some(room.cwd.clone()), ..Errand::default() }).await?;
+        busy.until_exit(live.peer.gone());
         let shortened = self.shorten_in(&mut live, &room).await;
         self.learn(&live);
         if shortened.is_ok() {
@@ -161,7 +163,7 @@ impl Acp {
         let params = json!({ "sessionId": id, "cwd": room.cwd, "mcpServers": [] });
         let about = match Self::call(live, method, params, RESTORE).await {
             Ok(about) => about,
-            Err(CallError::Refused(e)) if e.code != -32000 => return Ok(false),
+            Err(CallError::Refused(e)) if super::missing_session(&e) => return Ok(false),
             Err(e) => return Err(self.explain(live, e).await),
         };
         // The command is paid for like any message, so never on a model nobody chose.

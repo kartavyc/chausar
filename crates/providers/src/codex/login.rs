@@ -1,5 +1,5 @@
 //! Bind all private writes in a turn to the login seen before opening its thread.
-use super::{ID, NAME, Server, failed};
+use super::{ID, Lease, NAME, failed};
 use crate::fault;
 use chausar_kernel::{Code, Error, Result};
 use serde_json::{Value, json};
@@ -11,7 +11,7 @@ const ACCOUNT_CHANGED: &str = "account_changed";
 const ACCOUNT_UNVERIFIED: &str = "account_unverified";
 
 pub(super) struct Login {
-    pub server: Arc<Server>,
+    pub server: Arc<Lease>,
     pub account: Value,
     changed: watch::Receiver<u64>,
 }
@@ -33,7 +33,7 @@ fn unverified() -> Error {
 }
 
 impl Login {
-    pub async fn read(server: Arc<Server>, changed: watch::Receiver<u64>) -> Result<Arc<Self>> {
+    pub async fn read(server: Arc<Lease>, changed: watch::Receiver<u64>) -> Result<Arc<Self>> {
         let account = server
             .call("account/read", json!({"refreshToken":false}))
             .await
@@ -57,6 +57,15 @@ impl Login {
             return Err(changed());
         }
         Ok(())
+    }
+
+    pub fn guard(self: &Arc<Self>) -> crate::runtime::DispatchGuard {
+        let login = self.clone();
+        Arc::new(move |write| {
+            login.current()?;
+            write();
+            Ok(())
+        })
     }
 
     pub async fn verify(&self, cancel: &CancellationToken) -> Result<()> {

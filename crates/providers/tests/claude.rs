@@ -129,6 +129,15 @@ fn fixture() {
                 "content": [{ "type": "tool_result", "tool_use_id": call, "is_error": bad, "content": c }] } }));
         };
         match role {
+            "saving" => {
+                done(io, &[&id], json!({"result":"Saved"}));
+                assert!(io.hear().is_none());
+                std::fs::write(dir.join("saving"), "").unwrap();
+                while !dir.join("release").exists() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::fs::write(dir.join("saved"), "").unwrap();
+            }
             "compact" => {
                 let script: Value =
                     serde_json::from_str(&std::fs::read_to_string(dir.join("compact")).unwrap()).unwrap();
@@ -949,4 +958,29 @@ async fn malformed_versions_never_gain_permission_to_run_a_turn() {
         assert_eq!(claude.turn(req, collect().0).await.unwrap_err().code, Code::NotAllowedNow);
         assert!(!p.has("run0"));
     }
+}
+
+#[tokio::test]
+async fn a_first_turn_owns_its_session_until_the_program_has_saved_and_exited() {
+    let p = Place::new();
+    let claude = std::sync::Arc::new(p.claude("saving"));
+    let (req, _steer) = request("First", &p.work(), Tools::none());
+    let first = claude.clone();
+    let task = tokio::spawn(async move { first.turn(req, collect().0).await });
+    until("the program saving after EOF", 5, || p.has("saving")).await;
+    let session = format!("{SESSION}@chausar#0.0.0.0");
+    let (mut next, _steer) = request("Second", &p.work(), Tools::none());
+    next.session = Some(session.clone());
+    assert_eq!(claude.compact(&session).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(claude.forget(&session).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(claude.turn(next, collect().0).await.unwrap_err().code, Code::Conflict);
+    assert!(!p.has("run1"));
+    p.put("release", "");
+    let end = task.await.unwrap().unwrap();
+    assert!(p.has("saved"));
+    let (mut next, _steer) = request("Second", &p.work(), Tools::none());
+    next.session = end.session;
+    claude.turn(next, collect().0).await.unwrap();
+    assert!(p.log(1)["args"].as_array().unwrap().contains(&json!(SESSION)));
+    assert!(!p.has("run2"));
 }

@@ -120,6 +120,7 @@ struct State {
     reply: Option<Reply>,
     seen: Vec<Seen>,
     compacted: usize,
+    compact_error: Option<Error>,
     forgotten: Vec<String>,
     usage: Usage,
     review_prices: std::collections::BTreeMap<String, u64>,
@@ -149,6 +150,7 @@ impl Scripted {
             reply,
             seen: Vec::new(),
             compacted: 0,
+            compact_error: None,
             forgotten: vec![],
             review_prices: [(MODEL.into(), 10_000)].into(),
             usage: Usage {
@@ -207,6 +209,9 @@ impl Scripted {
     }
     pub fn last(&self) -> Option<Seen> {
         self.state().seen.last().cloned()
+    }
+    pub fn fail_next_compaction(&self, error: Error) {
+        self.state().compact_error = Some(error);
     }
     pub fn compactions(&self) -> usize {
         self.state().compacted
@@ -429,7 +434,11 @@ impl Runtime for Scripted {
         })
     }
     async fn compact(&self, session: &str) -> Result<Option<String>> {
-        self.state().compacted += 1;
+        let mut state = self.state();
+        state.compacted += 1;
+        if let Some(error) = state.compact_error.take() {
+            return Err(error);
+        }
         Ok(Some(session.to_string()))
     }
     async fn forget(&self, session: &str) -> Result<bool> {

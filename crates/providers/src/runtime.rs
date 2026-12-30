@@ -503,6 +503,7 @@ pub trait Runtime: Send + Sync {
         self.turn_tracked(req, events, receipts).await
     }
     /// Ask the runtime to shrink its own session. Returns the session to continue with.
+    /// Return None only before asking for model work, when a separate summary is safe.
     async fn compact(&self, session: &str) -> Result<Option<String>> {
         Ok(Some(session.to_string()))
     }

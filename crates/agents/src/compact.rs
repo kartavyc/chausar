@@ -150,27 +150,29 @@ pub async fn before_turn(c: &Ctx, run: &Run, a: &Agent, r: &Resolved, mut s: Ses
         && r.runtime.capabilities().compact
     {
         let origin = c.read(|db| crate::session::Origin::capture(db, r, Some((chat, &a.id, id))))?;
-        match r.runtime.compact(id).await {
-            Ok(Some(new)) => {
-                c.write(|tx| {
-                    let there = tx.execute(
-                        "UPDATE agent_sessions SET session=?, usage=json_set(json_remove(usage,'$.context_tokens','$.prepared_replay'),'$.native_shortened',1), updated_at=? WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
-                        params![new, tx.now, chat, a.id, r.provider_id, id, s.seen_upto],
-                    )?;
-                    if there == 0 {
-                        // Given up meanwhile, because something in it was deleted.
-                        origin.leave(tx, &run.workspace_id, &new, Some(chat))?;
-                    } else {
-                        tx.emit(NewEvent::new(&run.workspace_id, "conversations", "context_compacted", chat, json!({})))?;
-                    }
-                    Ok(())
-                })?;
-                return c.read(|db| context::session(db, chat, &a.id, &r.provider_id));
-            }
-            Ok(None) => {} // No in-place result. Keep the session unless its replacement is ready.
-            Err(e) => {
-                tracing::warn!(run = %run.id, error = ?e, "the runtime could not compact, summarising instead")
-            }
+        // Only Ok(None) means no native request was made. An error can mean
+        // the program accepted a paid request and lost its reply, or that
+        // this login may no longer see the chat. Never send a second summary.
+        let shortened = tokio::select! {
+            biased;
+            _ = c.cancel.cancelled() => return Ok(s),
+            result = r.runtime.compact(id) => result.map_err(|e| Error { detail: None, ..e })?,
+        };
+        if let Some(new) = shortened {
+            c.write(|tx| {
+                let there = tx.execute(
+                    "UPDATE agent_sessions SET session=?, usage=json_set(json_remove(usage,'$.context_tokens','$.prepared_replay'),'$.native_shortened',1), updated_at=? WHERE conversation_id=? AND agent_id=? AND provider_id=? AND session=? AND seen_upto=?",
+                    params![new, tx.now, chat, a.id, r.provider_id, id, s.seen_upto],
+                )?;
+                if there == 0 {
+                    // Given up meanwhile, because something in it was deleted.
+                    origin.leave(tx, &run.workspace_id, &new, Some(chat))?;
+                } else {
+                    tx.emit(NewEvent::new(&run.workspace_id, "conversations", "context_compacted", chat, json!({})))?;
+                }
+                Ok(())
+            })?;
+            return c.read(|db| context::session(db, chat, &a.id, &r.provider_id));
         }
     }
     match summarise(c, run, r, automatic_policy, if measured { s.window } else { 0 }, s.id.as_deref()).await {

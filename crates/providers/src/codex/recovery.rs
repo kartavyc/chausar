@@ -316,12 +316,13 @@ impl History {
         }
         // A hung helper must not consume the next chat's budget. Never
         // interrupt a live turn, login or unrelated call to reclaim it.
-        if let Ok(mut live) = codex.live.try_lock()
+        if let Ok(live) = codex.live.try_lock()
             && live.as_ref().is_some_and(|s| Arc::ptr_eq(s, &server))
-            && Arc::strong_count(&server) == 2
+            && server.sole_caller()
             && !server.signing_in()
         {
-            live.take();
+            // Keep the slot until the child has exited, as for an idle shutdown.
+            server.retire_when_free();
             server.peer.stop();
         }
         None

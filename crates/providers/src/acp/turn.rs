@@ -63,7 +63,7 @@ impl Acp {
             }
             match Self::call(live, method, params, RESTORE).await {
                 Ok(v) => return Ok((id.into(), v, true)),
-                Err(CallError::Refused(e)) if e.code != -32000 => {
+                Err(CallError::Refused(e)) if super::missing_session(&e) => {
                     tracing::info!(
                         provider = self.about.id,
                         error = e.code,
@@ -469,13 +469,15 @@ impl Acp {
             seen: seen.clone(),
             ..Errand::of(&req)
         };
+        let mut busy = self.claim(req.session.as_deref().map(|s| split(s).0))?;
         // Starting may yield while preparing confinement. Once spawned, the child comes straight back here.
         let mut live = tokio::select! {
             biased;
             _ = req.cancel.cancelled() => return Err(fault::stopped()),
             r = self.start(errand) => r?,
         };
-        let result = self.run_turn(&mut live, &mut req, &events, seen, &attached, voice).await;
+        busy.until_exit(live.peer.gone());
+        let result = self.run_turn(&mut live, &mut req, &events, seen, &attached, voice, &mut busy).await;
         self.learn(&live);
         // The caller can release the native lease once we return, so wait for the child to exit.
         if result.is_ok() {
@@ -487,6 +489,7 @@ impl Acp {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn run_turn(
         &self,
         live: &mut Live,
@@ -495,6 +498,7 @@ impl Acp {
         seen: &Seen,
         attached: &Private,
         voice: Option<crate::VoiceAttachment>,
+        busy: &mut crate::sessions::Claim,
     ) -> Result<Ended> {
         // A session may or may not keep the mode it was put in. So held work always gets a new one,
         // and ordinary work never goes on in one that was held.
@@ -508,6 +512,9 @@ impl Acp {
         let start = async {
             self.initialize(live).await?;
             let (id, mut about, knows) = self.session(live, req, attached).await?;
+            if self.able(&live.hello).sessions {
+                busy.include(&id)?;
+            }
             live.watch.session = Some(id.clone());
             let mode = match req.own_tools {
                 true => None,

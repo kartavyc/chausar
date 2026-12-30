@@ -309,3 +309,25 @@ async fn a_connection_can_prepare_earlier_but_restoring_the_default_retires_its_
         assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unconfirmed_native_summary_never_triggers_a_second_charge_or_sends_the_queued_request() {
+    let d = desk(None).await;
+    let chat = d.chat().await;
+    ask(&d, &chat, OLD).await;
+    ask(&d, &chat, CORRECTION).await;
+    let session = stored(&d).0;
+    d.ok("conversations.compact", json!({"id":chat})).await;
+    d.brain.fail_next_compaction(chausar_kernel::Error::unavailable("Lost the reply.").detail(BODY));
+    let sent = d.say(&chat, "Review the draft.").await;
+    let run = d.until(&text(&sent, "run_id"), "failed").await;
+    assert!(!run.to_string().contains(BODY));
+    assert_eq!(d.brain.seen().len(), 2);
+    assert_eq!(d.brain.compactions(), 1);
+    assert_eq!(stored(&d).0, session);
+    let d = desk(Some(d)).await;
+    ask(&d, &chat, "What is undecided?").await;
+    assert_eq!(d.brain.compactions(), 1);
+    assert_eq!(d.brain.seen().len(), 3);
+    assert_eq!(d.world.sent.load(Ordering::SeqCst), 0);
+}

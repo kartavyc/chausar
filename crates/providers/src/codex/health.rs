@@ -194,7 +194,7 @@ impl Backend for Codex {
         }
     }
     async fn cancel_sign_in(&self) {
-        let live = self.live.lock().await.clone();
+        let live = self.live.lock().await.as_ref().map(|s| s.lease());
         if let Some(s) = live
             && let Some(id) = s.expect_login(None)
         {
@@ -206,11 +206,7 @@ impl Backend for Codex {
     }
     async fn stop(&self) {
         if let Some(s) = self.live.lock().await.take() {
-            if self.named.is_some() {
-                s.peer.stop_and_wait().await;
-            } else {
-                s.peer.stop();
-            }
+            s.peer.stop_and_wait().await;
         }
     }
 }

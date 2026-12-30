@@ -39,15 +39,13 @@ impl Codex {
         codex.clock = k.clock().clone();
         if named {
             codex.named = Some(Named { id: id.into(), db: k.db().clone() });
+        } else {
+            codex.primary = Some(k.db().clone());
         }
         if codex.program.is_none()
             && cfg!(all(target_os = "macos", any(target_arch = "x86_64", target_arch = "aarch64")))
         {
-            let mut copies = managed::Copies::new(programs.join("codex-copies"));
-            if !named {
-                copies.primary = Some(k.db().clone());
-            }
-            codex.copies = Some(copies);
+            codex.copies = Some(managed::Copies::new(programs.join("codex-copies")));
         }
         Ok(codex)
     }
@@ -89,7 +87,7 @@ impl Codex {
         // A new program can report a different login on its very first
         // turn. Check the saved primary identity before opening a thread.
         // Reuse the turn's own account read, never initiate a sign-in.
-        if !enrolling && let Some(db) = self.copies.as_ref().and_then(|m| m.primary.as_ref()) {
+        if !enrolling && let Some(db) = &self.primary {
             let saved = db.read(|db| store::get(db, ID))?;
             if let Some(label) = saved.account.filter(|s| s.contains('@')) {
                 let live = &response["account"];

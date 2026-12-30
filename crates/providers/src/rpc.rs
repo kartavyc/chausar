@@ -194,6 +194,9 @@ impl Peer {
     pub async fn finish(&self, limit: Duration) {
         self.process.finish(limit).await;
     }
+    pub(crate) fn gone(&self) -> tokio_util::sync::CancellationToken {
+        self.process.gone()
+    }
     pub fn is_gone(&self) -> bool {
         self.process.is_gone()
     }

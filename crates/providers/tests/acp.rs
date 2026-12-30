@@ -74,7 +74,7 @@ fn fixture() {
                         can = json!({});
                     }
                     let version = if role == "strange" { 2 } else { 1 };
-                    let agent = if role == "pi-acp" { "pi-acp" } else { "x" };
+                    let agent = if matches!(role, "pi-acp" | "pi-session") { "pi-acp" } else { "x" };
                     reply(
                         io,
                         &m,
@@ -1347,4 +1347,21 @@ async fn helper_reports_stream_through_custom_acp_without_child_content() {
         assert!(rows.iter().all(|e| e["call"] == rows[0]["call"]));
         assert!(!format!("{events:?}").contains("private-"));
     }
+}
+
+#[tokio::test]
+async fn pi_reopens_in_a_new_process_without_replaying_old_messages_as_work() {
+    let p = Place::new();
+    let (req, _steer) = request("Old order", &p.work(), Tools::none());
+    let first = p.acp("pi-session").turn(req, collect().0).await.unwrap();
+    let (mut req, _steer) = request("New order", &p.work(), Tools::none());
+    req.session = first.session.clone();
+    req.history.push(Past { text: "Old order".into(), from_agent: false });
+    let (tx, seen) = collect();
+    let next = p.acp("pi-session").turn(req, tx).await.unwrap();
+    assert_eq!(next.session, first.session);
+    assert_eq!(p.log("load")["sessionId"], "s1");
+    assert_eq!(p.log("prompt1").as_array().unwrap().len(), 1);
+    assert!(!p.log("prompt1").to_string().contains("Old order"));
+    assert!(!streamed(&seen.lock().unwrap()).contains("old words"));
 }
