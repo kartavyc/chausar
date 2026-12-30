@@ -115,6 +115,9 @@ export const interactiveHi = {
   "Reset answers": "जवाब फिर से पहले जैसे करें",
   "Check 1 field above before adding to your draft.": "ड्राफ़्ट में जोड़ने से पहले ऊपर 1 फ़ील्ड जाँचें।",
   "Check {n} fields above before adding to your draft.": "ड्राफ़्ट में जोड़ने से पहले ऊपर {n} फ़ील्ड जाँचें।",
+  "You answered": "आपने जवाब दिया",
+  "Earlier message": "पहले का संदेश",
+  "Earlier connection request": "खाता जोड़ने का पिछला अनुरोध",
   "The agent asked you to connect an account.": "एजेंट ने आपसे खाता जोड़ने को कहा था।",
   "The requested account was unavailable.": "उस समय माँगा गया खाता उपलब्ध नहीं था।",
   "You replied to this message. Check your earlier reply before adding more answers.":

@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { type Message, type QuestionPart, asError, useAction, useHas } from "@/engine";
 import { useWho } from "@/features/agents/use-agents";
@@ -29,7 +30,7 @@ function ChatQuestion({ scope, ...props }: QuestionProps & { scope: string }) {
 }
 
 function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps & { draft: AnswerDraft }) {
-  const { actor } = useWho();
+  const { actor, mine } = useWho();
   const answer = useAction("messages.answer", { quiet: true });
   // A plan is put by the engine itself, and only the owner's yes starts the work.
   const plan = q.id.startsWith("pln");
@@ -44,6 +45,8 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
   const { picked, own, sending, sent, error, checked } = useStore(draft);
   const privateAnswer = ordinary && hasSecretValue(own);
   const done = q.answer ?? sent ?? null;
+  const reviewed = ordinary && (done !== null || !!q.gone);
+  const by = q.answer != null ? q.answered_by : undefined;
   const check =
     ordinary &&
     message &&
@@ -86,12 +89,19 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
       data-chat-question={ordinary ? q.id : undefined}
       tabIndex={ordinary ? -1 : undefined}
       className={cx(
-        "my-3 rounded-lg border bg-surface p-4 narrow:p-3",
-        done === null && !q.gone ? "border-line-strong shadow-[0_2px_6px_rgb(0_0_0/0.04)]" : "border-line",
+        reviewed
+          ? "mt-2 border-l-2 border-line-strong py-0.5 pl-3"
+          : "my-3 rounded-lg border bg-surface p-4 narrow:p-3",
+        !reviewed &&
+          (done === null && !q.gone
+            ? "border-line-strong shadow-[0_2px_6px_rgb(0_0_0/0.04)]"
+            : "border-line"),
       )}
     >
       {ordinary && message?.sender.kind === "agent" && (
-        <p className="mb-1 text-sm wrap-anywhere text-fg2">{actor(message.sender, { asking: true })}</p>
+        <p className={reviewed ? "sr-only" : "mb-1 text-sm wrap-anywhere text-fg2"}>
+          {actor(message.sender, { asking: true })}
+        </p>
       )}
       {plan ? (
         <>
@@ -126,7 +136,20 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
           {q.text}
         </p>
       )}
-      {done !== null ? (
+      {ordinary && done !== null ? (
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex min-w-0 items-center gap-1 text-sm wrap-anywhere text-fg2">
+            <Check size={15} aria-hidden className="shrink-0 text-accent-strong" />
+            {by
+              ? mine(by)
+                ? t("You answered")
+                : t("Answered by {name}", { name: actor(by, { asking: true }) })
+              : t("Question answered")}
+          </span>
+          {/* The saved answer is one string. Commas may be part of an option or a typed reply. */}
+          <bdi className="min-w-0 font-medium whitespace-pre-wrap wrap-anywhere">{done}</bdi>
+        </p>
+      ) : done !== null ? (
         <p className="mt-1 wrap-anywhere text-fg2">
           {q.answered_by?.kind === "agent" && (
             <span className="font-medium">{actor(q.answered_by, { asking: true })} · </span>

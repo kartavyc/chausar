@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import type { Message, ToolPart } from "@/engine";
+import { requestHistory } from "@/features/chat/earlier-request";
+import type { Message, Part, ToolPart } from "@/engine";
 import {
   askedToConnect,
   connectionPending,
@@ -135,4 +136,33 @@ test("a later wait for the same service cannot revive an earlier private request
   expect(connectionPending(source, "openai:con_other", { waiting: [wait] })).toBe(false);
   expect(connectionPending(source, "openai", { waiting: [{ ...wait, id: "wait_later" }] })).toBe(false);
   expect(connectionPending(source, "openai", { waiting: [] })).toBe(false);
+});
+
+test("only folds a settled standalone request, never mixed work or another message", () => {
+  const text = { type: "text", text: "Keep these words exactly." } as const;
+  const question = { type: "question", id: "qst_sample", text: "Choose.", answer: "Green" } as const;
+  const card = { type: "card", kind: "connection", id: "openai" } as const;
+  const request: ToolPart = {
+    ...tool("connect"),
+    name: "connections.request",
+    state: "failed",
+    output: { status: "waiting_for_connection", connector: "openai", wait_id: "wait_fixture" },
+  };
+  const history = (parts: Part[], changes: Partial<Message> = {}) =>
+    requestHistory({ ...message, parts, ...changes }, parts);
+  expect(history([question, text])).toBe("question");
+  expect(history([card, request, text])).toBe("connection");
+  expect(history([card, { ...request, state: "interrupted" }, text])).toBe("connection");
+  expect(history([card, { ...request, state: "waiting" }, text])).toBeUndefined();
+  expect(history([question, text], { state: "writing" })).toBeUndefined();
+  expect(history([question, text], { sender: { kind: "owner" } })).toBeUndefined();
+  expect(history([{ ...question, answer: null }, text])).toBeUndefined();
+  expect(history([{ ...question, id: "pln_other" }, text])).toBeUndefined();
+  expect(history([text, question])).toBeUndefined();
+  expect(history([question, text, { ...question, id: "qst_open", answer: null }])).toBeUndefined();
+  expect(history([card, request, tool("other"), text])).toBeUndefined();
+  expect(history([{ ...card, id: "openai:invalid" }, request, text])).toBeUndefined();
+  expect(history([{ ...card, id: "gmail" }, request, text])).toBeUndefined();
+  expect(history([card, { ...request, name: "gmail.search" }, text])).toBeUndefined();
+  expect(history([card, request, text, { type: "note", text: "More work" }])).toBeUndefined();
 });

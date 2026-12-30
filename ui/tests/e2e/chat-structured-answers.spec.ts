@@ -32,6 +32,8 @@ for (const language of ["en", "hi"] as const) {
     const field = hi ? "विषय" : "Subject";
     const subject = hi ? "पतंगें" : "Kites";
     const question = hi ? "कौन सा रंग रखें?" : "Which colour should we use?";
+    const choose = hi ? "रंग चुनें।" : "Choose a colour.";
+    const connect = hi ? "पोस्टर बनाने के लिए OpenAI जोड़ें।" : "Connect OpenAI to make the poster.";
     const colour = hi ? "नीला" : "Blue";
     const note = hi ? "हल्का" : "Pale";
     const answer = colour + ", " + note;
@@ -64,14 +66,14 @@ for (const language of ["en", "hi"] as const) {
               },
             },
           }),
-          () => ({ text: hi ? "रंग चुनें।" : "Choose a colour." }),
+          () => ({ text: choose }),
         ],
       },
       {
         when: "The owner answers: " + answer,
         steps: [
           () => ({ tool: { name: "connections.request", input: { connector: "openai" } } }),
-          () => ({ text: hi ? "पोस्टर बनाने के लिए OpenAI जोड़ें।" : "Connect OpenAI to make the poster." }),
+          () => ({ text: connect }),
         ],
       },
       { when: "openai is connected now", steps: [() => ({ text: result })] },
@@ -119,6 +121,7 @@ for (const language of ["en", "hi"] as const) {
 
     const list = page.getByRole("region", { name: question, exact: true });
     await expect(list).toBeVisible();
+    await expect(page.getByText(choose, { exact: true })).toBeVisible();
     const sent = hi ? "आपने इस चैट में ये जवाब भेज दिए हैं।" : "You sent these answers in this chat.";
     await expect(page.getByText(sent, { exact: true })).toBeVisible();
     await expect(reply).toBeDisabled();
@@ -149,6 +152,7 @@ for (const language of ["en", "hi"] as const) {
     await expect(log.getByText(hi ? /अपनी OpenAI कुंजी/ : /Make images, speech and transcripts/)).toBeVisible();
     await expect(log.getByText(hi ? /निजी जानकारी केवल/ : /Enter private details only/)).toBeVisible();
     await expect(log.locator("input[type=password]")).toHaveCount(0);
+    await expect(log.getByText(connect, { exact: true })).toBeVisible();
     const card = (await history()).find((m) =>
       m.parts.some((p) => p.type === "card" && p.kind === "connection"),
     )!;
@@ -205,16 +209,52 @@ for (const language of ["en", "hi"] as const) {
     await expect(log.getByText(hi ? "खाता सीधे जुड़ा है" : "Direct account connected")).toBeVisible();
     await expect(composer).toHaveValue(note);
     await expect(review).toHaveCount(0);
-    await expect(
-      log.getByText(hi ? "एजेंट ने आपसे खाता जोड़ने को कहा था।" : "The agent asked you to connect an account."),
-    ).toBeVisible();
+    await expect(list.getByText(hi ? "आपने जवाब दिया" : "You answered")).toBeVisible();
+    await expect(list.getByText(answer, { exact: true })).toBeVisible();
+    await expect(log.getByRole("button", { name: hi ? "खाता जाँचें" : "Review account" })).toBeVisible();
+    const questionHistory = log.getByText(hi ? "पहले का संदेश" : "Earlier message");
+    const connectionHistory = log.getByText(hi ? "खाता जोड़ने का पिछला अनुरोध" : "Earlier connection request");
+    const toolCount = hi ? "साधन का 1 बार उपयोग" : "1 tool call";
+    await expect(log.getByText(choose, { exact: true })).toBeHidden();
+    await expect(log.getByText(connect, { exact: true })).toBeHidden();
+    await expect(log.getByText(toolCount, { exact: true })).toBeHidden();
     await expect(log.getByText(hi ? "1 नहीं हुआ" : "1 did not work")).toHaveCount(0);
     expect(calls).toEqual(["messages.answer", "connections.finish"]);
     expect(await replies()).toHaveLength(1);
     const storage = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
     const retained = JSON.stringify([storage, await history(), app.ai.asked, await run()]);
     for (const marker of [dismissed, invalid, KEYS.noCredit]) expect(retained).not.toContain(marker);
+    const originalForm = log.getByRole("button", { name: (hi ? "फ़ॉर्म · " : "Form · ") + title, exact: true });
+    await expect(originalForm).toBeVisible();
+    await expect(questionHistory).toBeVisible();
+    await expect(connectionHistory).toBeVisible();
     await page.screenshot({ path: info.outputPath("completed.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(log.getByText(result, { exact: true })).toBeVisible();
+    await expect.poll(() => log.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("completed-narrow.png"), animations: "disabled" });
+    await questionHistory.press("Enter");
+    await expect(log.getByText(choose, { exact: true })).toBeVisible();
+    await questionHistory.press("Space");
+    await expect(log.getByText(choose, { exact: true })).toBeHidden();
+    await connectionHistory.press("Space");
+    await expect(log.getByText(connect, { exact: true })).toBeVisible();
+    const activity = log.getByRole("button", {
+      name: hi ? /एजेंट ने आपसे खाता जोड़ने को कहा था/ : /The agent asked you to connect an account/,
+    });
+    await expect(activity).toBeVisible();
+    await expect(activity).not.toContainText(toolCount);
+    await activity.press("Enter");
+    await expect(activity).toContainText(toolCount);
+    await expect(
+      log.getByText(hi ? "उस समय माँगा गया खाता उपलब्ध नहीं था।" : "The requested account was unavailable."),
+    ).toBeVisible();
+    await connectionHistory.press("Enter");
+    await expect(log.getByText(connect, { exact: true })).toBeHidden();
+    await expect(composer).toHaveValue(note);
+    await originalForm.press("Enter");
+    await expect(subjectInput).toBeInViewport();
+    expect(calls).toEqual(["messages.answer", "connections.finish"]);
   });
 }
 
@@ -299,6 +339,8 @@ test("a saved-key review sends only its reference and a stopped turn retires the
   await expect(closed).toBeVisible();
   await page.reload();
   await expect(closed).toBeVisible();
+  await expect(log.getByText("Earlier connection request")).toBeVisible();
+  await expect(log.getByText("I need the image connection to continue.")).toBeHidden();
   await expect(log.getByRole("button", { name: /Connect OpenAI|Review sign-in/ })).toHaveCount(0);
   const retained = JSON.stringify([
     await history(),

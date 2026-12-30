@@ -3,7 +3,7 @@ import { mcpReconnectFailure } from "./mcp-reconnect";
 import { historyLabel } from "./history-label";
 /** One message's content, part by part. Everything unusual is a component of ours, never markup. */
 import { ArrowUpRight, File as FileIcon, FileImage, FileSpreadsheet, FileText } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import {
   type CardKind,
   type FilePart,
@@ -17,6 +17,7 @@ import {
 import { t } from "@/i18n";
 import { MarkdownWebLinks } from "@/kit/markdown";
 import { Suggestion } from "@/features/market/suggestion";
+import { EarlierRequest, requestHistory } from "./earlier-request";
 import { ChatConnectionRequest } from "./connection-request";
 import { RequiredConnection, requested } from "@/features/connections/required";
 import { said } from "@/i18n/said";
@@ -119,6 +120,7 @@ export function Parts({
   activityMessage,
   liveRun = true,
   earlierReply,
+  finding,
   reconnect,
 }: {
   parts: Part[];
@@ -133,6 +135,7 @@ export function Parts({
   activityMessage?: Message;
   liveRun?: boolean;
   earlierReply?: boolean;
+  finding?: boolean;
   reconnect?: McpServer[];
 }) {
   const live = activityMessage?.state === "writing" && liveRun;
@@ -143,7 +146,7 @@ export function Parts({
   const firstActivity = activity.length
     ? blocks.findIndex((block) => block.kind === "steps" && block.steps.some(isActivityTool))
     : -1;
-  const rendered = blocks.map((b, i) => {
+  const renderBlock = (b: Block, i: number, history?: ReactNode) => {
     const part = b.kind === "one" ? b.part : null;
     if (part?.type === "paid_media") {
       const shown = new Set(parts.flatMap((p) => (p.type === "card" && p.kind === "asset" ? [p.id] : [])));
@@ -237,7 +240,14 @@ export function Parts({
       ) : null
     ) : b.part.type === "card" && b.part.kind === "connection" && activityMessage ? (
       typeof b.part.id === "string" && requested(b.part.id) ? (
-        <ChatConnectionRequest key={i} message={activityMessage} target={b.part.id} />
+        <ChatConnectionRequest
+          key={i}
+          message={activityMessage}
+          target={b.part.id}
+          expanded={finding || showSteps}
+        >
+          {history}
+        </ChatConnectionRequest>
       ) : null
     ) : b.part.type === "card" && b.part.kind === "package" ? (
       visual && messageId && typeof b.part.id === "string" ? (
@@ -270,10 +280,25 @@ export function Parts({
         }
       />
     );
-  });
+  };
+  function renderBlocks() {
+    const history = requestHistory(activityMessage, parts);
+    const first = blocks[0];
+    if (!history || !first || blocks.length < 2) return blocks.map((b, i) => renderBlock(b, i));
+
+    const rest = blocks.slice(1).map((b, index) => renderBlock(b, index + 1));
+    // Only the account card knows whether its exact sign-in is still pending.
+    if (history === "connection") return renderBlock(first, 0, rest);
+    return (
+      <>
+        {renderBlock(first, 0)}
+        <EarlierRequest expanded={finding}>{rest}</EarlierRequest>
+      </>
+    );
+  }
   return (
     <MarkdownWebLinks value={renderChatWebLink}>
-      {rendered}
+      {renderBlocks()}
       {visual && activityMessage && <GeneratedMedia key={activityMessage.id} message={activityMessage} />}
       {visual && activityMessage && <ChatTasks message={activityMessage} />}
     </MarkdownWebLinks>

@@ -131,7 +131,11 @@ export function connectionPending(message: Message, target: string, run: Pick<Ru
 // a failed search, send or any other operation as having succeeded.
 export function askedToConnect(message: Message, tools: ToolPart[]) {
   const step = tools[0];
-  if (tools.length !== 1 || step?.name !== "connections.request" || step.state !== "failed") return false;
+  return tools.length === 1 && step?.state === "failed" && isConnectionRequest(message, step);
+}
+
+export function isConnectionRequest(message: Message, step: ToolPart) {
+  if (step.name !== "connections.request") return false;
   const wait = connectionWait(step);
   if (!wait) return false;
   return message.parts.some(

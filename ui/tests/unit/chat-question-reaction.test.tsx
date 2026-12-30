@@ -2,7 +2,7 @@ import { notifyManager, QueryClient, QueryClientProvider, useMutation } from "@t
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { MessageAnswer, Part } from "@/contracts";
+import type { MessageAnswer, Part, Sender } from "@/contracts";
 import { Parts } from "@/features/chat/parts";
 import { PendingQuestions } from "@/features/chat/pending-questions";
 import { prefs } from "@/kit/prefs";
@@ -16,7 +16,10 @@ vi.mock("@/engine", async (load) => ({
 }));
 vi.mock("@/features/agents/use-agents", async (load) => ({
   ...(await load<typeof import("@/features/agents/use-agents")>()),
-  useWho: () => ({ actor: () => "Agent" }),
+  useWho: () => ({
+    actor: (sender: Sender) => (sender.kind === "person" ? "Meera" : "Sample (agent)"),
+    mine: (sender: Sender) => sender.kind === "owner",
+  }),
 }));
 vi.mock("@/shell/role", async (load) => ({
   ...(await load<typeof import("@/shell/role")>()),
@@ -129,6 +132,29 @@ it("offers reaction answers only for ordinary pending question cards in a writab
   expect(buttons("👎 No")).toHaveLength(0);
   await render([first], "");
   expect(buttons("👍 Yes")).toHaveLength(0);
+  expect(mutate).not.toHaveBeenCalled();
+});
+
+it("attributes only recorded answers and keeps the entire reply together", async () => {
+  const q = {
+    ...first,
+    multiple: true,
+    options: ["Blue", "Blue, pale", "Green"],
+    answer: "Blue, pale, custom",
+  };
+  await render([q]);
+  expect(dom.body.textContent).toContain("Question answered");
+  expect(dom.body.textContent).not.toContain("You answered");
+  await render([{ ...q, answered_by: { kind: "person", device_id: "fixture" } }]);
+  expect(dom.body.textContent).toContain("Answered by Meera");
+  await render([{ ...q, answered_by: { kind: "agent", agent_id: "fixture" } }]);
+  expect(dom.body.textContent).toContain("Answered by Sample (agent)");
+  expect(dom.body.textContent).not.toContain("You answered");
+  await render([{ ...q, answered_by: { kind: "owner" } }]);
+  expect(dom.body.textContent).toContain("You answered");
+  expect(dom.body.find((el) => el.tagName === "BDI").map((el) => el.textContent)).toEqual([q.answer]);
+  expect(dom.body.textContent).not.toContain("Green");
+  expect(dom.body.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
   expect(mutate).not.toHaveBeenCalled();
 });
 

@@ -45,6 +45,8 @@ import { MessageSources } from "./sources";
 import { useMay, useOwner } from "@/shell/role";
 import { teamReplyable } from "./team-post-draft";
 import { replySource } from "./record";
+import { recordReplyBlocks } from "./record-markdown";
+import { parseReplyForm } from "./reply-blocks";
 import type { useChatBackdrop } from "./backdrop";
 import type { useForwardMessage } from "./forward-message";
 import { copyMessage, useMessageMenu, useMessageMenuGesture } from "./message-menu";
@@ -208,6 +210,7 @@ export const MessageRow = memo(function MessageRow(p: MessageProps) {
           activityMessage={m.sender.kind === "agent" && !imported ? m : undefined}
           liveRun={!next && p.liveRun !== false}
           earlierReply={!!next}
+          finding={p.findMatch === "active"}
           reconnect={p.reconnect}
           authored={mine && human && m.state === "complete" ? m : undefined}
           visual={m.sender.kind === "agent" && m.state === "complete" && !imported}
@@ -448,13 +451,22 @@ function CopyMessage({ text }: { text: string }) {
   ) : null;
 }
 function Quoted({ m, onGoTo }: { m: Message; onGoTo: (id: string) => void }) {
+  // The jump still opens the original message. Only a complete, validated
+  // form on its own has a title in place of a JSON preview.
+  const part = m.parts.length === 1 ? m.parts[0] : undefined;
+  const blocks =
+    m.sender.kind === "agent" && m.state === "complete" && part?.type === "text"
+      ? recordReplyBlocks(part.text)
+      : [];
+  const block = blocks.length === 1 ? blocks[0] : undefined;
+  const form = typeof block === "object" && block.kind === "form" ? parseReplyForm(block.source) : undefined;
   return (
     <button
       type="button"
       onClick={() => onGoTo(m.id)}
       className="mb-1 block max-w-[85%] truncate border-l-2 border-line-strong pl-2.5 text-left text-sm text-mute hover:text-fg"
     >
-      {textOf(m.parts) || t("An earlier message")}
+      {form ? t("Form · {label}", { label: form.title }) : textOf(m.parts) || t("An earlier message")}
     </button>
   );
 }

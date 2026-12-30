@@ -274,9 +274,11 @@ function StepList({
         ) : null}
         <span className="min-w-0">
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <bdi className={cx("min-w-0", waiting ? "wrap-anywhere" : "truncate")}>{title}</bdi>
+            <bdi className={cx("min-w-0", waiting || activity?.requested ? "wrap-anywhere" : "truncate")}>
+              {title}
+            </bdi>
             {/* A lone transcript step without a run already names the whole action. */}
-            {activity && (live || activity.hasRun || tools.length > 1) && (
+            {activity && (!activity.requested || open) && (live || activity.hasRun || tools.length > 1) && (
               <span className="text-xs text-mute">
                 {live && !waiting && `${t("Working")} · `}
                 {tn(tools.length, "1 tool call", "{n} tool calls")}
