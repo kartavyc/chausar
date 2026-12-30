@@ -19,6 +19,21 @@ pub struct Send {
     pub key: Option<String>,
 }
 
+pub(super) fn uncertain_send() -> Error {
+    Error::new(Code::Uncertain, "We can't tell whether this message was sent.")
+}
+
+// Discord and Telegram use the chat itself as the thread. The optional
+// Inbox field must never override the recipient shown at approval.
+pub(super) fn check_chat(to: &str, thread: Option<&str>) -> Result<()> {
+    if thread.is_some_and(|id| id != to) {
+        return Err(Error::invalid(
+            "The recipient or sending account changed. Check this conversation before sending.",
+        ));
+    }
+    Ok(())
+}
+
 // ---------- Slack ----------
 
 pub struct Slack(Manifest);
@@ -86,6 +101,14 @@ impl Slack {
 
 async fn slack(c: &Conn, method: &str, token: &str, body: Value) -> Result<Value> {
     let v = c.send(c.http().post(format!("{}/{method}", c.base())).bearer_auth(token).json(&body)).await?;
+    // A malformed acknowledgement or an internal failure can follow a write.
+    if method == "chat.postMessage"
+        && v["ok"] != true
+        && (v["ok"] != false
+            || matches!(v["error"].as_str(), None | Some("" | "internal_error" | "fatal_error")))
+    {
+        return Err(uncertain_send());
+    }
     slack_result(v).inspect_err(|e| {
         if e.code == Code::AuthRequired {
             crate::connection::mark_problem(&c.ctx, &c.row.id, &e.message, true);
@@ -150,10 +173,7 @@ impl Connector for Slack {
             json!({ "channel": channel, "text": s.text, "thread_ts": ts }),
         )
         .await?;
-        let ch = v["channel"].as_str().unwrap_or(&channel).to_string();
-        Ok(
-            json!({ "id": format!("{ch}:{}", v["ts"].as_str().unwrap_or_default()), "thread": ts.map(|t| format!("{ch}:{t}")).unwrap_or(ch) }),
-        )
+        slack::posted(&v, &channel, ts.as_deref())
     }
     /// Open a Socket Mode connection, collect events for a while, acknowledge each, close.
     async fn poll(&self, c: &Conn, _: Option<Value>) -> Result<Option<Batch>> {
@@ -258,7 +278,8 @@ impl Connector for Discord {
             return Err(unknown_verb(&self.0.name, verb));
         }
         let s: Send = parse(input)?;
-        let channel = s.thread.clone().unwrap_or(s.to.clone());
+        check_chat(&s.to, s.thread.as_deref())?;
+        let channel = s.to;
         let mut body = json!({ "content": s.text, "allowed_mentions": { "parse": [] } });
         if let Some(k) = &s.key {
             // Discord drops a repeated nonce within a few minutes.
@@ -269,6 +290,9 @@ impl Connector for Discord {
         let v = c
             .send(bot(c, c.http().post(format!("{}/channels/{channel}/messages", c.base())))?.json(&body))
             .await?;
+        if v["channel_id"] != channel || !v["id"].as_str().is_some_and(discord::valid_id) {
+            return Err(uncertain_send());
+        }
         Ok(json!({ "id": v["id"], "thread": v["channel_id"] }))
     }
     async fn poll(&self, c: &Conn, cursor: Option<Value>) -> Result<Option<Batch>> {
@@ -293,6 +317,8 @@ impl Connector for Discord {
             let request = c.http().get(format!("{}/channels/{ch}/messages", c.base())).query(&q);
             let v = discord_get(c, request).await?;
             let mut msgs = v.as_array().cloned().unwrap_or_default();
+            // A message from another channel cannot advance this channel's cursor either.
+            msgs.retain(|m| m["channel_id"] == ch && m["id"].as_str().is_some_and(discord::valid_id));
             msgs.sort_by_key(|m| m["id"].as_str().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0));
             if let Some(last) = msgs.last() {
                 cur[&ch] = last["id"].clone();

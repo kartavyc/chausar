@@ -7,18 +7,27 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::{Duration, timeout};
 use tokio_tungstenite::{WebSocketStream, accept_async, tungstenite::Message};
 
+#[path = "output.rs"]
+mod output;
+
 type Socket = WebSocketStream<TcpStream>;
-const FILE_SCOPE: &str = "im:history, files:read,app_mentions:read";
+const FILE_SCOPE: &str = "im:history, files:read,app_mentions:read,chat:write";
 
 async fn accept(server: &TcpListener) -> TcpStream {
-    timeout(Duration::from_secs(10), server.accept()).await.expect("Slack connection").unwrap().0
+    timeout(Duration::from_secs(10), server.accept()).await.expect("loopback connection").unwrap().0
 }
 
 async fn respond(server: &TcpListener, method: &str, token: &str, scopes: &str, body: Value) {
+    let request =
+        exchange(server, &format!("POST /api/{method} "), &format!("Bearer {token}"), scopes, body).await;
+    assert_eq!(request, json!({}));
+}
+
+async fn request(server: &TcpListener, path: &str, auth: &str) -> (TcpStream, Value) {
     let mut socket = BufReader::new(accept(server).await);
     let mut request = String::new();
     socket.read_line(&mut request).await.unwrap();
-    assert!(request.starts_with(&format!("POST /api/{method} ")), "{request}");
+    assert!(request.starts_with(path), "{request}");
     let mut headers = String::new();
     loop {
         let start = headers.len();
@@ -27,15 +36,28 @@ async fn respond(server: &TcpListener, method: &str, token: &str, scopes: &str, 
             break;
         }
     }
-    assert!(headers.lines().any(|h| h.eq_ignore_ascii_case(&format!("authorization: Bearer {token}"))));
-    let mut empty = [0; 2];
-    socket.read_exact(&mut empty).await.unwrap();
-    assert_eq!(&empty, b"{}");
+    let header = |name: &str| {
+        headers
+            .lines()
+            .filter_map(|h| h.split_once(':'))
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.trim())
+    };
+    assert_eq!(header("authorization").unwrap_or_default(), auth);
+    let mut payload = vec![0; header("content-length").unwrap_or("0").parse().unwrap()];
+    socket.read_exact(&mut payload).await.unwrap();
+    let value = if payload.is_empty() { Value::Null } else { serde_json::from_slice(&payload).unwrap() };
+    (socket.into_inner(), value)
+}
+
+async fn exchange(server: &TcpListener, path: &str, auth: &str, scopes: &str, body: Value) -> Value {
+    let (mut socket, value) = request(server, path, auth).await;
     let response = format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-oauth-scopes: {scopes}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.to_string().len()
     );
-    socket.get_mut().write_all(response.as_bytes()).await.unwrap();
+    socket.write_all(response.as_bytes()).await.unwrap();
+    value
 }
 
 async fn identify(server: &TcpListener, scopes: &str) {
@@ -62,8 +84,7 @@ async fn window(server: &TcpListener, scopes: &str) -> Socket {
     accept_async(accept(server).await).await.unwrap()
 }
 
-async fn start() -> (Ctx, Arc<Scripted>, TcpListener, Value) {
-    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+fn desk(adapter: Arc<dyn Connector>) -> (Ctx, Arc<Scripted>) {
     let model = Scripted::replying(|_| vec![answer("Reviewed.")]);
     let k = testkit::open(
         testkit::temp_home(),
@@ -71,11 +92,18 @@ async fn start() -> (Ctx, Arc<Scripted>, TcpListener, Value) {
         vec![
             Box::new(module(model.clone())),
             Box::new(Agents),
-            Box::new(Connect::with(vec![Arc::new(Slack::new())])),
+            Box::new(Connect::with(vec![adapter])),
+            Box::new(chausar_business::Business),
+            Box::new(chausar_outreach::Outreach),
             Box::new(Workflows),
         ],
     );
-    let c = testkit::owner(&k);
+    (testkit::owner(&k), model)
+}
+
+async fn start() -> (Ctx, Arc<Scripted>, TcpListener, Value) {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (c, model) = desk(Arc::new(Slack::new()));
     let step = call(
         &c,
         "connections.start",

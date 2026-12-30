@@ -54,11 +54,11 @@ async fn telegram(
 
 async fn discord(State(s): State<Arc<Services>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
     match q.get("after").map(String::as_str) {
-        None => Json(json!([{"id":"50"}])),
+        None => Json(json!([{"id":"50","channel_id":"7"}])),
         Some("50") => {
             s.discord_started.notify_one();
             s.release_discord.notified().await;
-            Json(json!([{"id":"51","author":{"id":"99","bot":true}}]))
+            Json(json!([{"id":"51","channel_id":"7","author":{"id":"99","bot":true}}]))
         }
         Some("51") => Json(json!([])),
         other => panic!("unexpected Discord cursor {other:?}"),

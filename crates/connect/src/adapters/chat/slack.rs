@@ -31,6 +31,21 @@ fn timestamp(value: &Value) -> Option<(&str, i64)> {
     Some((text, seconds.parse::<i64>().ok()?.checked_mul(1000)?))
 }
 
+pub(super) fn posted(v: &Value, channel: &str, root: Option<&str>) -> Result<Value> {
+    let ch = id(&v["channel"]).ok_or_else(uncertain_send)?;
+    let (ts, _) = timestamp(&v["ts"]).ok_or_else(uncertain_send)?;
+    // Posting to a user can open a DM. A channel or thread already has an exact destination.
+    let opened_dm = root.is_none() && channel.starts_with(['U', 'W']) && ch.starts_with('D');
+    if (ch != channel && !opened_dm)
+        || root == Some(ts)
+        || v["message"]["thread_ts"] != json!(root)
+        || v["message"].get("ts").is_some_and(|echoed| echoed != ts)
+    {
+        return Err(uncertain_send());
+    }
+    Ok(json!({"id":format!("{ch}:{ts}"),"thread":root.map_or_else(||ch.to_owned(),|t|format!("{ch}:{t}"))}))
+}
+
 pub(super) fn incoming(account: &Identity, env: &Value) -> Option<Inbound> {
     let (team, bot) = account.id.split_once(':')?;
     let payload = &env["payload"];

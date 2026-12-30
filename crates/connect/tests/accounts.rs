@@ -48,7 +48,8 @@ async fn method(
         }
         "sendMessage" => {
             b.sent.lock().unwrap().push((token, body.0.clone()));
-            ok(json!({ "message_id": 900 + b.sent.lock().unwrap().len(), "chat": { "id": 777 }, "date": 1 }))
+            let chat = body["chat_id"].as_str().unwrap().parse::<i64>().unwrap();
+            ok(json!({ "message_id": 900 + b.sent.lock().unwrap().len(), "chat": { "id": chat }, "date": 1 }))
         }
         _ => axum::Json(json!({ "ok": false, "error_code": 404, "description": "Not Found" })),
     }
@@ -69,6 +70,18 @@ async fn each_conversation_leaves_from_its_own_account() {
     let cfg = json!({ "base_url": url, "long_poll_seconds": 0, "poll_seconds": 5 });
     let a = connect(&ctx, "telegram", json!({ "token": A }), cfg.clone()).await;
     let b = connect(&ctx, "telegram", json!({ "token": B }), cfg).await;
+
+    let redirected = ctx
+        .call(
+            "telegram.send",
+            json!({
+                "connection_id":a, "to":"777", "thread":"555", "text":"No rerouting"
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(redirected.code, Code::InvalidInput);
+    assert!(bots.sent.lock().unwrap().is_empty());
 
     // The same person writes to both businesses' bots.
     bots.updates

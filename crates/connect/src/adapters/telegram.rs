@@ -189,15 +189,19 @@ impl Connector for Telegram {
         match verb {
             "send" => {
                 let i: Send = parse(input)?;
-                let chat = i.thread.clone().unwrap_or(i.to.clone());
-                let mut body = json!({ "chat_id": chat, "text": i.text });
+                chat::check_chat(&i.to, i.thread.as_deref())?;
+                let mut body = json!({ "chat_id": i.to, "text": i.text });
                 if let Some(r) = i.reply_to {
                     body["reply_parameters"] = json!({ "message_id": r });
                 }
                 let m = api(c, "sendMessage", body).await?;
-                Ok(
-                    json!({ "id": format!("{}:{}", m["chat"]["id"], m["message_id"]), "thread": m["chat"]["id"].to_string() }),
-                )
+                let id = m["chat"]["id"].as_i64().filter(|id| *id != 0).ok_or_else(chat::uncertain_send)?;
+                let message =
+                    m["message_id"].as_i64().filter(|id| *id > 0).ok_or_else(chat::uncertain_send)?;
+                if !i.to.starts_with('@') && i.to != id.to_string() {
+                    return Err(chat::uncertain_send());
+                }
+                Ok(json!({"id": format!("{id}:{message}"), "thread": id.to_string()}))
             }
             "me" => Ok(serde_json::to_value(self.identify(c).await?)?),
             v => Err(unknown_verb(&self.0.name, v)),

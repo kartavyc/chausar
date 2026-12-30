@@ -53,7 +53,8 @@ async fn slack_api(
             Some("C0GONE") => json!({ "ok": false, "error": "channel_not_found" }),
             Some(ch) => {
                 s.posted.lock().unwrap().push(body.0.clone());
-                json!({ "ok": true, "channel": ch, "ts": "1767587500.000200", "message": { "text": body["text"] } })
+                json!({ "ok": true, "channel": ch, "ts": "1767587500.000200",
+                    "message": { "text": body["text"], "thread_ts":body["thread_ts"] } })
             }
             None => json!({ "ok": false, "error": "invalid_arguments" }),
         },
@@ -308,6 +309,18 @@ async fn discord_posts_once_and_reads_only_new_messages_from_others() {
         .unwrap_err();
     assert_eq!(e.code, Code::AuthRequired, "{e:?}");
     connect(&owner, "discord", json!({ "token": "discord-test", "channels": "800" }), config).await;
+
+    let redirected = owner
+        .call(
+            "discord.send",
+            json!({
+                "to":"800", "thread":"900", "text":"No rerouting"
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(redirected.code, Code::InvalidInput);
+    assert!(d.posted.lock().unwrap().is_empty());
 
     let send = json!({ "to": "800", "text": "Open Sunday 10 to 2", "key": "sun-1" });
     let r = owner.call("discord.send", send.clone()).await.unwrap();
