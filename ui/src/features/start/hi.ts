@@ -1,4 +1,7 @@
 export const hi = {
+  "Set up screen questions": "स्क्रीन के बारे में पूछना सेट करें",
+  "Choose an area and cover private details before you send it. Checking access here does not take a picture.":
+    "जगह चुनें और भेजने से पहले निजी जानकारी ढक दें। यहाँ अनुमति जाँचने से तस्वीर नहीं ली जाती।",
   "The model answered. Review access for this business before saving it as your usual model.":
     "मॉडल से जवाब मिला। इसे डिफ़ॉल्ट मॉडल बनाने से पहले इस कारोबार के लिए इसकी पहुँच की समीक्षा करें।",
   "You can write a draft without AI. To get an answer, choose an AI on Home, then review and send your request.":

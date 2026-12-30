@@ -3,15 +3,15 @@ import type { Pairing } from "../../src/contracts";
 import { expect, test, type Stage } from "./fixtures";
 
 // Synthetic native bridge. No native app or update service is used.
-async function shell(page: Page, enabled = true, label = "main-27") {
-  const install = ({ enabled, label }: { enabled: boolean; label: string }) => {
+async function shell(page: Page, enabled = true, label = "main-27", platform = "MacIntel") {
+  const install = ({ enabled, label, platform }: { enabled: boolean; label: string; platform: string }) => {
     window.addEventListener("test-focus", (event) => {
       const focused = (event as CustomEvent<boolean>).detail;
       document.hasFocus = () => focused;
       sessionStorage.removeItem("menu-availability");
       window.dispatchEvent(new Event(focused ? "focus" : "blur"));
     });
-    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    Object.defineProperty(navigator, "platform", { value: platform });
     const callbacks = new Set<(e: { payload: unknown }) => void>();
     Object.assign(window, {
       __TAURI__: {
@@ -51,7 +51,7 @@ async function shell(page: Page, enabled = true, label = "main-27") {
       callbacks.forEach((fn) => fn({ payload: (event as CustomEvent).detail }));
     });
   };
-  await page.addInitScript(install, { enabled, label });
+  await page.addInitScript(install, { enabled, label, platform });
 }
 
 const click = (page: Page, detail: string) =>
@@ -222,4 +222,25 @@ test("Mac menu follows focus between independent desks and drops delayed events 
   } finally {
     if (!viewer.isClosed()) await viewer.close();
   }
+});
+
+test("Windows menu edits only the focused draft and routes settings through the active desk", async ({
+  page,
+  app,
+}) => {
+  await shell(page, true, "main", "Win32");
+  await app.open(page, "/", await app.workspace("Test desk"));
+  await expect.poll(() => state(page)).toMatchObject({ desk: true, new_chat: true });
+  await click(page, "mac-chat");
+  const field = page.locator("textarea[data-message]").first();
+  await field.focus();
+  await page.keyboard.insertText("Review this order");
+  await click(page, "win-undo");
+  await expect(field).toHaveValue("");
+  await click(page, "win-redo");
+  await expect(field).toHaveValue("Review this order");
+  await click(page, "mac-settings");
+  await expect(page).toHaveURL(/\/settings$/);
+  await click(page, "mac-back");
+  await expect(field).toHaveValue("Review this order");
 });

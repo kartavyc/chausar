@@ -10,7 +10,11 @@ import { usePlace } from "@/shell/router";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { t } from "@/i18n";
-import { Button, ErrorNote, isMac, Spinner } from "@/kit";
+import { ScreenAccess } from "@/features/settings/media-access";
+import { Shortcuts } from "@/features/settings/shortcuts";
+import { canPickScreen } from "@/shell/screen-picker";
+import { useCommands } from "@/shell/commands";
+import { Button, Dialog, ErrorNote, isMac, Spinner } from "@/kit";
 import { WelcomeInvites } from "@/shell/join";
 import { serverLabel } from "@/shell/server-choice";
 import { useMay } from "@/shell/role";
@@ -167,6 +171,7 @@ export function DesktopWelcome({
                 <Button kind="ghost" size="sm" onClick={() => start("/settings/ai?show=ai-accounts")}>
                   {t("AI settings")}
                 </Button>
+                {local && canPickScreen() && <ScreenGuide />}
                 <SpecialistPicker onCreated={(id) => start(`/agents/${id}`)} />
                 <Button kind="ghost" size="sm" onClick={() => start("/market?kind=playbook")}>
                   {t("Find a business to start")}
@@ -276,5 +281,41 @@ function Connections({
         accounts: hasAdd && mayAdd && accounts,
       }}
     />
+  );
+}
+
+function ScreenGuide() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button kind="ghost" size="sm" onClick={() => setOpen(true)}>
+        {t("Set up screen questions")}
+      </Button>
+      {open && (
+        <Dialog
+          open
+          title={t("Ask about screen")}
+          onOpenChange={setOpen}
+          actions={<Button onClick={() => setOpen(false)}>{t("Done")}</Button>}
+        >
+          <ScreenGuideBody />
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function ScreenGuideBody() {
+  const shortcut = useCommands().find((c) => c.id === "chat.screen")?.shortcut;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm">
+        {t(
+          "Choose an area and cover private details before you send it. Checking access here does not take a picture.",
+        )}
+      </p>
+      <ScreenAccess shortcut={shortcut} />
+      <Shortcuts screenOnly />
+    </div>
   );
 }

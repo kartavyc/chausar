@@ -1,4 +1,4 @@
-//! The Mac application menu belongs to the focused window. A webview can
+//! The desktop application menu belongs to the focused window. A webview can
 //! report availability, never supply a command, destination, label or key.
 #[derive(serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -45,8 +45,8 @@ pub fn desktop_menu(window: tauri::WebviewWindow, available: Available) -> Resul
                 if let Some(hindi) = available.language() {
                     crate::locale::remember(&app, hindi);
                 }
-                #[cfg(target_os = "macos")]
-                app.state::<mac::Items>().set(available);
+                #[cfg(any(target_os = "macos", windows))]
+                app.state::<native::Items>().set(available);
                 #[cfg(any(target_os = "linux", windows))]
                 crate::screen_key::desktop::menu(&window, crate::locale::hindi(&app), available.recording);
             })
@@ -77,8 +77,8 @@ fn accepts(label: &str, owner: &str, url: &tauri::Url, focused: bool, visible: b
     focused && visible && crate::permissions::main_local(label, owner, url)
 }
 
-#[cfg(target_os = "macos")]
-pub mod mac {
+#[cfg(any(target_os = "macos", windows))]
+pub mod native {
     use super::Available;
     use crate::locale::menu::{Builder, STOP};
     use crate::{computer, new_window, permissions, quit, screen_key, show_main, updates};
@@ -153,9 +153,9 @@ pub mod mac {
             // Yield each native zoom key to an existing personal binding.
             let mut active = self.keys_active.load(Ordering::Relaxed);
             for (index, item, use_key, key) in [
-                (1, &self.larger, a.larger, "Cmd+="),
-                (2, &self.smaller, a.smaller, "Cmd+-"),
-                (3, &self.reset, a.reset, "Cmd+0"),
+                (1, &self.larger, a.larger, "CmdOrCtrl+="),
+                (2, &self.smaller, a.smaller, "CmdOrCtrl+-"),
+                (3, &self.reset, a.reset, "CmdOrCtrl+0"),
             ] {
                 let mask = 1 << index;
                 if use_key != (active & mask != 0) && item.set_accelerator(use_key.then_some(key)).is_ok() {
@@ -203,8 +203,9 @@ pub mod mac {
     }
 
     pub fn install(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+        #[cfg(target_os = "macos")]
+        let builder = builder.menu(build);
         builder
-            .menu(build)
             .on_menu_event(|app, event| {
                 let id = event.id().as_ref();
                 match id {
@@ -214,6 +215,20 @@ pub mod mac {
                     "mac-open" => show_main(app),
                     "mac-window" => new_window(app, WebviewUrl::default()),
                     "mac-larger" | "mac-smaller" | "mac-reset" => app.state::<Items>().zoom(app, id),
+                    #[cfg(windows)]
+                    "win-fullscreen" => {
+                        if let Some(current) = focused(app)
+                            && let Ok(fullscreen) = current.is_fullscreen()
+                        {
+                            let _ = current.set_fullscreen(!fullscreen);
+                        }
+                    }
+                    #[cfg(windows)]
+                    "win-undo" | "win-redo" => {
+                        if let Some(current) = focused(app) {
+                            let _ = app.emit_to(current.label(), "app-menu", id);
+                        }
+                    }
                     "mac-home" | "mac-chat" | "mac-stop-agents" | "mac-back" | "mac-forward"
                     | "mac-settings" | "mac-updates" | "mac-keys" => {
                         if let Some(current) = focused(app) {
@@ -256,11 +271,12 @@ pub mod mac {
         (desks.next().is_none() && active(&desk)).then_some(desk)
     }
 
+    #[cfg(target_os = "macos")]
     pub fn recording(app: &AppHandle) -> bool {
         focused(app).is_some_and(|window| window.state::<Items>().recording.load(Ordering::Relaxed))
     }
 
-    fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    pub(crate) fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         let dir = app.path().app_config_dir().ok();
         let zoom = dir.as_deref().map(read).unwrap_or(100);
         let labels = Builder::default();
@@ -297,7 +313,10 @@ pub mod mac {
             #[cfg(debug_assertions)]
             &item("mac-inspector", "Toggle developer tools")?,
             &sep()?,
+            #[cfg(target_os = "macos")]
             &labels.bind(Native::fullscreen(app, None)?, "Toggle full screen"),
+            #[cfg(windows)]
+            &item("win-fullscreen", "Toggle full screen"),
         ])?;
         items.size.set_enabled(false)?;
         items.reflect(zoom);
@@ -323,11 +342,17 @@ pub mod mac {
                         &items.stop_agents,
                         &item("mac-stop", STOP)?,
                         &sep()?,
+                        #[cfg(target_os = "macos")]
                         &labels.bind(Native::services(app, None)?, "Services"),
+                        #[cfg(target_os = "macos")]
                         &sep()?,
+                        #[cfg(target_os = "macos")]
                         &labels.bind(Native::hide(app, None)?, "Hide Chausar"),
+                        #[cfg(target_os = "macos")]
                         &labels.bind(Native::hide_others(app, None)?, "Hide others"),
+                        #[cfg(target_os = "macos")]
                         &labels.bind(Native::show_all(app, None)?, "Show all"),
+                        #[cfg(target_os = "macos")]
                         &sep()?,
                         // The local key monitor handles Command-Q separately from menu selection.
                         &item("mac-quit", "Quit Chausar")?,
@@ -353,8 +378,14 @@ pub mod mac {
                         "Edit",
                         true,
                         &[
+                            #[cfg(target_os = "macos")]
                             &labels.bind(Native::undo(app, None)?, "Undo"),
+                            #[cfg(windows)]
+                            &item("win-undo", "Undo"),
+                            #[cfg(target_os = "macos")]
                             &labels.bind(Native::redo(app, None)?, "Redo"),
+                            #[cfg(windows)]
+                            &item("win-redo", "Redo"),
                             &sep()?,
                             &labels.bind(Native::cut(app, None)?, "Cut"),
                             &labels.bind(Native::copy(app, None)?, "Copy"),
@@ -385,6 +416,7 @@ pub mod mac {
                             &labels.bind(Native::maximize(app, None)?, "Zoom"),
                             &sep()?,
                             &item("mac-open", "Show Chausar")?,
+                            #[cfg(target_os = "macos")]
                             &labels.bind(Native::bring_all_to_front(app, None)?, "Bring all to front"),
                         ],
                     )?,
@@ -407,7 +439,12 @@ pub mod mac {
         use super::*;
         #[test]
         fn only_a_visible_focused_desk_can_change_the_language() {
-            let local = tauri::Url::parse("tauri://localhost/index.html").unwrap();
+            let local = tauri::Url::parse(if cfg!(windows) {
+                "http://tauri.localhost/index.html"
+            } else {
+                "tauri://localhost/index.html"
+            })
+            .unwrap();
             let outside = tauri::Url::parse("https://example.test/").unwrap();
             let accepts = super::super::accepts;
             for label in ["main", "main-2"] {
@@ -426,7 +463,12 @@ pub mod mac {
 
         #[test]
         fn menu_target_follows_the_only_visible_desk_and_never_falls_back() {
-            let local = tauri::Url::parse("tauri://localhost/index.html").unwrap();
+            let local = tauri::Url::parse(if cfg!(windows) {
+                "http://tauri.localhost/index.html"
+            } else {
+                "tauri://localhost/index.html"
+            })
+            .unwrap();
             let agent = format!("compact-{}", "a".repeat(64));
             let windows = ["main", "main-2", &agent];
             let target = |focus: &str, hidden: &str| {

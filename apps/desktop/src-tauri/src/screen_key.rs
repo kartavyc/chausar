@@ -333,7 +333,7 @@ pub mod desktop {
                     return;
                 }
                 #[cfg(target_os = "macos")]
-                use crate::app_menu::mac::recording;
+                use crate::app_menu::native::recording;
                 if app.state::<Switch>().binding().accepts(&combo) && !recording(app) {
                     start(app, true);
                 }

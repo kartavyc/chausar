@@ -130,6 +130,9 @@ test("a fresh desktop joins another engine explicitly without changing its own l
     .getByRole("dialog", { name: "Sign out of this device?" })
     .getByRole("button", { name: "Sign out" })
     .click();
+  // A disconnected login must not silently pick a different identity.
+  await expect(page.getByRole("heading", { name: "Connect this device" })).toBeVisible();
+  await page.getByRole("button", { name: "This computer", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Connect AI" })).toBeVisible();
   await computers.click();
   await expect(page.getByRole("button", { name: "Open " + new URL(app.url).host })).toHaveCount(0);
@@ -180,4 +183,47 @@ test("the host's own web page still accepts a short code for review", async ({ p
   await expect(page.getByRole("button", { name: "Join server" })).toBeVisible();
   await expect(page.getByText("Sample invitation")).toBeVisible();
   expect(await fresh.call("devices.list", {})).toEqual([]);
+});
+
+test("a desktop invitation opens once and stays private until reviewed", async ({ page, app, fresh }) => {
+  const ws = await app.workspace("Invited studio");
+  const invite = (await app.call("devices.pair_start", {
+    name: "Owner review",
+    role: "viewer",
+    workspaces: [ws],
+  })) as Pairing;
+  await page.addInitScript(
+    ({ link, ticket }) => {
+      let pending: string | null = ticket;
+      Object.assign(window, {
+        __CHAUSAR__: link,
+        __TAURI__: {
+          webview: { getCurrentWebview: () => ({ label: "main" }) },
+          event: { listen: async () => () => {} },
+          core: {
+            invoke: async (name: string) => {
+              if (name !== "take_invitation") throw Error("unsupported");
+              const next = pending;
+              pending = null;
+              return next;
+            },
+          },
+        },
+      });
+    },
+    { link: { url: fresh.url, token: fresh.token, platform: "desktop" }, ticket: invite.url! },
+  );
+  const calls: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().startsWith(app.url)) calls.push(r.url());
+  });
+  await page.goto(fresh.url);
+  await expect(page.getByLabel("One-time invitation link")).toHaveValue(invite.url!);
+  expect(calls).toEqual([]);
+  expect(page.url()).not.toContain(invite.code);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(
+    await page.evaluate((code) => JSON.stringify([sessionStorage, localStorage]).includes(code), invite.code),
+  ).toBe(false);
+  expect(await app.call("devices.list", {})).toEqual([]);
 });

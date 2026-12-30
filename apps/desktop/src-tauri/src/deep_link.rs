@@ -1,5 +1,57 @@
 //! Translate desktop links into local navigation. Marketplace links carry one identifier.
 
+use tauri::{Emitter, Manager};
+
+// One-use invitations never become a webview path, menu item or history entry.
+// A warm launch signals availability only. A cold launch drains the same slot
+// once the installed main desk has subscribed.
+#[derive(Default)]
+pub(crate) struct Invites(std::sync::Mutex<Option<(std::time::Instant, String)>>);
+
+fn invitation(link: &str) -> Option<&str> {
+    let raw = link.strip_prefix("chausar://join/#")?;
+    if raw.len() > 2048 {
+        return None;
+    }
+    let (origin, code) = raw.split_once("/pair#code=")?;
+    if !matches!(code.len(), 8 | 9)
+        || !code
+            .bytes()
+            .enumerate()
+            .all(|(i, c)| if code.len() == 9 && i == 4 { c == b'-' } else { c.is_ascii_alphanumeric() })
+    {
+        return None;
+    }
+    let url = tauri::Url::parse(origin).ok()?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    (origin == url.origin().ascii_serialization()
+        && !matches!(url.host_str(), Some("0.0.0.0" | "[::]"))
+        && (url.scheme() == "https" || (local && url.scheme() == "http")))
+        .then_some(raw)
+}
+
+pub(crate) fn offer(app: &tauri::AppHandle, link: &str) -> bool {
+    let Some(raw) = invitation(link) else { return false };
+    *app.state::<Invites>().0.lock().unwrap() = Some((std::time::Instant::now(), raw.to_owned()));
+    let _ = app.emit_to("main", "invitation-ready", ());
+    true
+}
+
+#[tauri::command]
+pub(crate) fn take_invitation(window: tauri::WebviewWindow) -> Option<String> {
+    if window.label() != "main"
+        || !crate::permissions::main_local(
+            window.label(),
+            window.as_ref().window().label(),
+            &window.url().ok()?,
+        )
+    {
+        return None;
+    }
+    let (arrived, raw) = window.state::<Invites>().0.lock().unwrap().take()?;
+    (arrived.elapsed() < std::time::Duration::from_secs(120)).then_some(raw)
+}
+
 const PAGE_APP: &str = "chausar://page-app/";
 
 /// Keep a page request separate from other routes and native shortcut flags.
@@ -95,6 +147,32 @@ fn slug(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{PageRequest, app_path, page_app, page_request};
+
+    #[test]
+    fn invitation_never_becomes_navigation() {
+        for origin in ["https://host.test", "http://127.0.0.1:5000", "http://[::1]"] {
+            let raw = format!("{origin}/pair#code=AB12-CD34");
+            let link = format!("chausar://join/#{raw}");
+            assert_eq!(super::invitation(&link), Some(raw.as_str()));
+            assert_eq!(app_path(&link), None);
+        }
+        for bad in [
+            "http://host.test",
+            "https://a@host.test",
+            "https://host.test/..",
+            "https://0.0.0.0",
+            "https://host.test?next=1",
+            "file://host.test",
+        ] {
+            assert_eq!(super::invitation(&format!("chausar://join/#{bad}/pair#code=AB12-CD34")), None);
+        }
+        for suffix in ["", "ABCDE-123", "1234-5678&token=x", "12345678#", "1234-5678/"] {
+            assert_eq!(
+                super::invitation(&format!("chausar://join/#https://host.test/pair#code={suffix}")),
+                None
+            );
+        }
+    }
 
     #[test]
     fn a_second_launch_cannot_mix_a_page_link_with_another_destination() {

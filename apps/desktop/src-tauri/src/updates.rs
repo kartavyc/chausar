@@ -239,7 +239,7 @@ fn same_release(expected: u64, name: &str, id: Option<u64>, version: Option<&str
     id == Some(expected) && version == Some(name)
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub fn enabled(app: &AppHandle) -> bool {
     installation::channel(app).is_ok()
 }

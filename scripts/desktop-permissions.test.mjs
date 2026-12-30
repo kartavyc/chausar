@@ -71,6 +71,7 @@ test("each bundled native command remains registered behind the same guard", () 
     "show_computer",
     "show_palettes",
     "take_chat_drop",
+    "take_invitation",
     "take_joined_notice",
     "take_notice",
     "take_screen_selection",

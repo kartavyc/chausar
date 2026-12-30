@@ -121,6 +121,12 @@ export function useDesktopMenu(commands: Command[]) {
     // A label-targeted menu event may arrive after another desk took focus.
     // The activity panel's review invitation above can itself bring us forward.
     if (!document.hasFocus()) return;
+    if (action === "win-undo" || action === "win-redo") {
+      const target = document.activeElement;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea")))
+        document.execCommand(action === "win-undo" ? "undo" : "redo");
+      return;
+    }
     if (action === "mac-home") return go("/");
     if (action === "mac-updates") {
       go(device);
@@ -144,7 +150,7 @@ export function useDesktopMenu(commands: Command[]) {
   }, [path]);
   useEffect(() => {
     const shell = bridge();
-    if (!shell || !isMac) return;
+    if (!shell) return;
     let closed = false;
     const stop = shell
       .listen(

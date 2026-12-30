@@ -382,3 +382,44 @@ test("desktop offers a no-plan path without starting a test on open, language ch
   expect(fresh.ai.asked).toHaveLength(1);
   expect(await fresh.call("conversations.list", {}, ws)).toEqual([]);
 });
+
+test("screen setup checks permission only on request and explains an occupied shortcut before connecting AI", async ({
+  page,
+  fresh,
+}) => {
+  const ws = await fresh.workspace("Paper shop");
+  fresh.ai.asked = [];
+  await desktopComputers(page, fresh, ws, []);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    Object.assign(window, {
+      __TAURI__: {
+        core: {
+          invoke: async (name: string, args?: { enabled?: boolean }) => {
+            if (name === "screen_access") {
+              sessionStorage.setItem("checked", "yes");
+              return false;
+            }
+            if (name === "screen_shortcut") {
+              if (args?.enabled) throw "conflict";
+              return { enabled: false, combo: "alt+space" };
+            }
+            if (name === "select_screen") sessionStorage.setItem("captured", "yes");
+            throw Error("unsupported");
+          },
+        },
+      },
+    });
+  });
+  await page.goto("http://tauri.localhost/");
+  await page.getByText("Setup and privacy", { exact: true }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem("checked"))).toBeNull();
+  await page.getByRole("button", { name: "Set up screen questions" }).click();
+  const dialog = page.getByRole("dialog", { name: "Ask about screen" });
+  await expect(dialog).toContainText("This Mac has not granted screen access.");
+  await dialog.getByRole("switch", { name: "Ask about screen from any app" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("This shortcut is unavailable");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem("captured"))).toBeNull();
+  expect(fresh.ai.asked).toHaveLength(0);
+});

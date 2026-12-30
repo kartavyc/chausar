@@ -86,6 +86,8 @@ export const inviteHi = {
   "Expires in {n}s": "{n} सेकंड में ख़त्म होगा",
   "Copy invitation for {name}": "{name} के लिए निमंत्रण कॉपी करें",
   "Link for this computer": "इस कंप्यूटर के लिए लिंक",
+  "Copy desktop invitation for {name}": "{name} के लिए डेस्कटॉप का निमंत्रण कॉपी करें",
+  "Open in the desktop app": "डेस्कटॉप ऐप में खोलें",
   "Invitation link": "निमंत्रण लिंक",
   "Show QR code": "क्यूआर कोड दिखाएँ",
   "Send each invitation privately. On a Mac, open Join by invitation. On a phone, open the link directly.":

@@ -68,7 +68,7 @@ function Recorder({
   );
 }
 
-export function Shortcuts() {
+export function Shortcuts({ screenOnly = false }: { screenOnly?: boolean } = {}) {
   const commands = useCommands();
   const screen = useScreenShortcut();
   const [changing, setChanging] = useState<string | null>(null);
@@ -146,6 +146,53 @@ export function Shortcuts() {
       );
     }
   };
+  const screenRow = screen.status && (
+    <li className="py-3">
+      <SettingTarget name="screen-shortcut">
+        <Switch
+          label={t(screenShortcutName)}
+          checked={screen.status.enabled}
+          disabled={screen.busy}
+          onChange={(enabled) => void changeScreen({ enabled })}
+          hint={t("Drag to select an area. Esc cancels. Review and cover private details before sending.")}
+        />
+        <div className="mt-2 flex items-center gap-2">
+          {screen.status.combo !== defaultScreenShortcut && (
+            <Button
+              kind="ghost"
+              size="sm"
+              disabled={screen.busy}
+              aria-label={t("Reset the shortcut for {name}", { name: t(screenShortcutName) })}
+              onClick={() => void changeScreen({ combo: defaultScreenShortcut })}
+            >
+              {t("Reset")}
+            </Button>
+          )}
+          <Recorder
+            id={globalId}
+            name={t(screenShortcutName)}
+            combo={screen.status.combo}
+            recording={changing === globalId}
+            start={begin(globalId)}
+            cancel={cancel}
+            take={(combo) => void changeScreen({ combo })}
+          />
+        </div>
+        {alert(globalId)}
+      </SettingTarget>
+    </li>
+  );
+  if (screenOnly)
+    return screenRow ? (
+      <>
+        <p id="shortcut-help" className="mb-2 text-sm text-fg2">
+          {t(
+            "Choose a shortcut, then press the new keys. Press Esc to cancel. Changes apply on this device.",
+          )}
+        </p>
+        <List>{screenRow}</List>
+      </>
+    ) : null;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,44 +221,7 @@ export function Shortcuts() {
         {t("Choose a shortcut, then press the new keys. Press Esc to cancel. Changes apply on this device.")}
       </p>
       <List>
-        {screen.status && (
-          <li className="py-3">
-            <SettingTarget name="screen-shortcut">
-              <Switch
-                label={t(screenShortcutName)}
-                checked={screen.status.enabled}
-                disabled={screen.busy}
-                onChange={(enabled) => void changeScreen({ enabled })}
-                hint={t(
-                  "Drag to select an area. Esc cancels. Review and cover private details before sending.",
-                )}
-              />
-              <div className="mt-2 flex items-center gap-2">
-                {screen.status.combo !== defaultScreenShortcut && (
-                  <Button
-                    kind="ghost"
-                    size="sm"
-                    disabled={screen.busy}
-                    aria-label={t("Reset the shortcut for {name}", { name: t(screenShortcutName) })}
-                    onClick={() => void changeScreen({ combo: defaultScreenShortcut })}
-                  >
-                    {t("Reset")}
-                  </Button>
-                )}
-                <Recorder
-                  id={globalId}
-                  name={t(screenShortcutName)}
-                  combo={screen.status.combo}
-                  recording={changing === globalId}
-                  start={begin(globalId)}
-                  cancel={cancel}
-                  take={(combo) => void changeScreen({ combo })}
-                />
-              </div>
-              {alert(globalId)}
-            </SettingTarget>
-          </li>
-        )}
+        {screenRow}
         {commands
           .filter((c) => !fixedCommand(c.id))
           .map((c) => {

@@ -3,6 +3,8 @@
  * or the menu bar. Anyone can make such a link, so only a path inside this app is followed: one
  * leading "/", never "//" or "/\", which a browser reads as another site.
  */
+import { asked, takePairLink } from "@/engine/servers";
+import { invitation } from "@/engine/invitation";
 import { go } from "./router";
 
 type Listen = (
@@ -36,6 +38,17 @@ export function listenToDesktop(beforeNavigate?: (to: string) => void) {
   if (label && label !== "main") return;
   const listen = window.__TAURI__?.event?.listen;
   if (!listen) return;
+  if (label === "main" && window.__CHAUSAR__) {
+    const bridge = window.__TAURI__ as { core?: { invoke(command: string): Promise<unknown> } };
+    const take = async () => {
+      const value = await bridge.core?.invoke("take_invitation").catch(() => null);
+      // Never replace an invitation or sign-in the owner is already reviewing.
+      if (typeof value === "string" && invitation(value) && !asked.get().link) takePairLink(new URL(value));
+    };
+    void listen("invitation-ready", take, { target: "main" })
+      .then(take)
+      .catch(() => {});
+  }
   void listen(
     "navigate",
     ({ payload }) => {

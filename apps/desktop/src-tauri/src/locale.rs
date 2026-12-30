@@ -63,9 +63,10 @@ pub fn apply(app: &AppHandle, hindi: bool) {
     crate::tray::language(app, hindi);
     #[cfg(desktop)]
     crate::screen_key::desktop::language(app, hindi);
+    #[cfg(any(target_os = "macos", windows))]
+    app.state::<menu::Labels>().show(hindi);
     #[cfg(target_os = "macos")]
     {
-        app.state::<menu::Labels>().show(hindi);
         crate::activity::mac::language(app, hindi);
         crate::selection_reader::language(app, hindi);
     }

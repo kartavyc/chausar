@@ -22,6 +22,13 @@ export function TicketLink({ code, name }: { code: Pairing; name: string }) {
         <CopyButton text={ticket.url} label={t("Copy invitation for {name}", { name })} />
         {ticket.local ? t("Link for this computer") : t("Invitation link")}
       </div>
+      <div className="flex items-center gap-2 text-sm">
+        <CopyButton
+          text={"chausar://join/#" + ticket.url}
+          label={t("Copy desktop invitation for {name}", { name })}
+        />
+        {t("Open in the desktop app")}
+      </div>
       {code.qr_svg && !ticket.local && (
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer">{t("Show QR code")}</summary>

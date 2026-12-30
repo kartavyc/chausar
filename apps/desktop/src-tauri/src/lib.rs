@@ -112,7 +112,11 @@ fn window<'a>(
     label: &str,
     url: WebviewUrl,
 ) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
-    webview(app, label, url)
+    let builder = webview(app, label, url);
+    // On Windows a global menu would also appear over the dock and published apps.
+    #[cfg(windows)]
+    let builder = builder.menu(app.state::<tauri::menu::Menu<tauri::Wry>>().inner().clone());
+    builder
         .title("Chausar")
         .initialization_script(init_script(app))
         .on_page_load(|window, page| {
@@ -588,8 +592,8 @@ pub fn run() {
             builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
         }
     }
-    #[cfg(target_os = "macos")]
-    let builder = app_menu::mac::install(builder);
+    #[cfg(any(target_os = "macos", windows))]
+    let builder = app_menu::native::install(builder);
     let builder = recovery::install(builder);
     builder
         .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -602,6 +606,7 @@ pub fn run() {
         .manage(local_engines::Children::default())
         .manage(startup)
         .manage(LaunchLink::default())
+        .manage(deep_link::Invites::default())
         .manage(page_apps::Windows::default())
         .manage(computer_windows::Desks::default())
         .manage(computer_windows::Returns::default())
@@ -615,6 +620,7 @@ pub fn run() {
         .invoke_handler(account_passkey::invoke_handler(permissions::trusted(tauri::generate_handler![
             activity::activity_strip,
             app_menu::desktop_menu,
+            deep_link::take_invitation,
             awake::keep_awake,
             badge::begin_badge,
             badge::report_badge,
@@ -656,6 +662,8 @@ pub fn run() {
         ])))
         .setup(|app| {
             app.state::<Startup>().record(Milestone::Setup);
+            #[cfg(windows)]
+            app.manage(app_menu::native::build(app.handle())?);
             #[cfg(target_os = "macos")]
             notify::mac::ready(app.handle());
             #[cfg(not(target_os = "macos"))]
@@ -801,6 +809,9 @@ pub fn run() {
                 });
                 if let Ok(Some(urls)) = app.deep_link().get_current() {
                     for url in urls {
+                        if deep_link::offer(app.handle(), url.as_str()) {
+                            continue;
+                        }
                         if let Some(path) = app_path(url.as_str()) {
                             *app.state::<LaunchLink>().0.lock().unwrap() = Some(path);
                         }
@@ -885,7 +896,9 @@ pub fn run() {
 }
 
 fn open_link(app: &AppHandle, link: &str) {
-    if let Some(path) = app_path(link) {
+    if deep_link::offer(app, link) {
+        show_main(app);
+    } else if let Some(path) = app_path(link) {
         navigate(app, path);
     } else {
         show_main(app);
