@@ -42,5 +42,54 @@ pub fn clear_local_snapshot_state(db: &Connection) -> rusqlite::Result<usize> {
     if has("settings")? {
         cleared += db.execute("DELETE FROM main.settings WHERE key GLOB 'account:primary-pool:*'", [])?;
     }
+    // Share snapshots predate layout grants. Preserve their contents, access
+    // protection and revocation, but never restore authority to publish changes.
+    if db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('dashboard_shares','main')
+         WHERE name='follow_scope')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        cleared += db.execute(
+            "UPDATE main.dashboard_shares SET follow_scope=NULL,follow_guard=NULL,follow_receipt=NULL
+             WHERE follow_scope IS NOT NULL OR follow_guard IS NOT NULL OR follow_receipt IS NOT NULL",
+            [],
+        )?;
+    }
     Ok(cleared)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pre_layout_backup_can_still_open_and_an_unchanged_restore_drops_grants() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE dashboard_shares(token_hash TEXT PRIMARY KEY,html TEXT,revoked_at INTEGER);
+             INSERT INTO dashboard_shares VALUES('page','saved',NULL);",
+        )
+        .unwrap();
+        assert_eq!(clear_local_snapshot_state(&db).unwrap(), 0);
+        db.execute_batch(
+            "ALTER TABLE dashboard_shares ADD COLUMN follow_scope TEXT;
+             ALTER TABLE dashboard_shares ADD COLUMN follow_guard TEXT;
+             ALTER TABLE dashboard_shares ADD COLUMN follow_receipt TEXT;
+             UPDATE dashboard_shares SET follow_scope='layout',follow_guard='old',follow_receipt='old';",
+        )
+        .unwrap();
+        assert_eq!(clear_local_snapshot_state(&db).unwrap(), 1);
+        assert_eq!(clear_local_snapshot_state(&db).unwrap(), 0);
+        let kept: bool = db
+            .query_row(
+                "SELECT html='saved' AND revoked_at IS NULL AND follow_scope IS NULL
+             AND follow_guard IS NULL AND follow_receipt IS NULL
+             FROM dashboard_shares WHERE token_hash='page'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(kept);
+    }
 }

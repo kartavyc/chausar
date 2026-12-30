@@ -610,6 +610,9 @@ pub const RESTORE_TRIGGERS: &[(&str, &str)] = &[
     ("connections", "slack_review_account_changed"),
     ("connections", "business_notes_account_changed"),
     ("connections", "mail_recovery_account_changed"),
+    // NEWEST carries revoked_at forward. Closing a page can only remove its
+    // own layout grant, which was already cleared before replaying the mark.
+    ("dashboard_shares", "dashboard_close_follow"),
     // CARRIED keeps the resulting revision after the trigger runs on an update.
     ("devices", "device_handoff_revision"),
     // NEWEST restores opt-outs. Both the permission and the private

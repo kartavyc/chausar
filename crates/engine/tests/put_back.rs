@@ -458,3 +458,79 @@ async fn restoring_an_older_copy_drops_unfinished_mail_and_unreviewed_account_se
     assert_eq!(counts(&restored), (0, 0, 0, 1));
     restored.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_pages_keep_the_snapshot_but_not_permission_to_publish_later_layouts() {
+    let home = testkit::temp_home().root().to_path_buf();
+    let k = open(&home);
+    k.start().await.unwrap();
+    let ws = testkit::first_workspace(&k);
+    let grants = "SELECT count(*) FROM dashboard_shares WHERE follow_scope IS NOT NULL
+        OR follow_guard IS NOT NULL OR follow_receipt IS NOT NULL";
+    k.db()
+        .write(|tx| {
+            for key in ["pinned", "revoked"] {
+                tx.execute(
+                    "INSERT INTO dashboard_shares(token_hash,dashboard_id,workspace_id,html,created_at,
+                 published_version,code_hash,expires_at,follow_scope,follow_guard,follow_receipt)
+                 VALUES(?1,?1,?2,'reviewed page',1,3,'protection',9000000000000,'layout','guard','approval')",
+                    [key, &ws],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    mark::write(&k).unwrap();
+    let back = testkit::temp_home().root().to_path_buf();
+    std::fs::create_dir_all(&back).unwrap();
+    let copy = back.join("chausar.sqlite");
+    k.db().backup_to(&copy).unwrap();
+    {
+        let snapshot = Connection::open(&copy).unwrap();
+        assert_eq!(snapshot.query_row(grants, [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        // Simulate an older backup that still contains the grant.
+        snapshot
+            .execute(
+                "UPDATE dashboard_shares SET follow_scope='layout',follow_guard='old',follow_receipt='old'",
+                [],
+            )
+            .unwrap();
+    }
+    k.db()
+        .write(|tx| {
+            assert_eq!(tx.query_row(grants, [], |r| r.get::<_, i64>(0))?, 2);
+            tx.execute("UPDATE dashboard_shares SET revoked_at=42 WHERE token_hash='revoked'", [])?;
+            assert_eq!(tx.query_row(grants, [], |r| r.get::<_, i64>(0))?, 1);
+            tx.execute(
+                "UPDATE dashboard_shares SET follow_scope=NULL,follow_guard=NULL,follow_receipt=NULL
+                    WHERE token_hash='pinned'",
+                [],
+            )?;
+            tx.emit(chausar_kernel::NewEvent::new(&ws, "dashboards", "pinned", "pinned", json!({})))?;
+            Ok(())
+        })
+        .unwrap();
+    mark::write(&k).unwrap();
+    k.shutdown().await;
+    drop(k);
+    copy_home(&home, &back);
+    let restored = open(&back);
+    assert!(restored.is_held(&ws));
+    restored
+        .db()
+        .read(|db| {
+            assert_eq!(db.query_row(grants, [], |r| r.get::<_, i64>(0))?, 0);
+            for (key, revocation) in [("revoked", Some(42)), ("pinned", None)] {
+                let at = db.query_row(
+                    "SELECT revoked_at FROM dashboard_shares WHERE token_hash=? AND html='reviewed page'
+                 AND published_version=3 AND code_hash='protection' AND expires_at=9000000000000",
+                    [key],
+                    |r| r.get::<_, Option<i64>>(0),
+                )?;
+                assert_eq!(at, revocation);
+            }
+            Ok(())
+        })
+        .unwrap();
+    restored.shutdown().await;
+}
