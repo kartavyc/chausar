@@ -67,6 +67,12 @@ pub enum Without {
 /// in `.*` covers the whole area.
 pub const WITHOUT_A_WORKSPACE: &[(&str, Without, &str)] = &[
     ("people.me", Without::Limits, "names only the workspaces this device may see"),
+    (
+        "workspaces.sync_collections",
+        Without::Limits,
+        "versions only the workspaces visible through workspaces.list",
+    ),
+    ("servers.route_ticket", Without::Limits, "adds an expiring guard to the authenticated device only"),
     ("workspaces.list", Without::Limits, "lists only the workspaces this device may see"),
     ("system.operations", Without::Harmless, "the engine's operations, the same for everyone"),
     ("system.machines", Without::Harmless, "the engine's state machines, the same for everyone"),

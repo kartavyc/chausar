@@ -215,6 +215,7 @@ pub const WITH_CHOSEN_AGENTS: &[(&str, With)] = {
         ("devices.leave_server", Agents(View)),
         ("devices.sign_out", Agents(View)),
         ("workspaces.list", Records),
+        ("workspaces.sync_collections", Records),
         ("workspaces.get", Records),
         ("system.operations", Agents(View)),
         ("system.machines", Agents(View)),

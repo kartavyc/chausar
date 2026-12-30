@@ -1,4 +1,6 @@
 export const inviteHi = {
+  "Copy phone chat link": "फ़ोन पर चैट का लिंक कॉपी करें",
+  "Member chat on a phone": "फ़ोन पर सदस्य की चैट",
   "Left server": "सर्वर छोड़ा",
   "Leave server": "सर्वर छोड़ें",
   "Leave this server?": "यह सर्वर छोड़ें?",

@@ -720,3 +720,35 @@ mod restore;
 
 #[path = "devices/leave_server.rs"]
 mod leave_server;
+
+#[tokio::test]
+async fn phone_reviews_member_scope_and_leaves_other_invitations_unused() {
+    for role in ["owner", "viewer", "member"] {
+        let (k, url, owner) = engine().await;
+        let (_, p) = call(&url, &owner, "devices.pair_start", json!({"role":role})).await;
+        let code = p["ok"]["code"].as_str().unwrap();
+        let client = reqwest::Client::new();
+        let offer = client
+            .post(format!("{url}/api/pair/preview"))
+            .json(&json!({"code":code}))
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        let revision = offer["ok"]["revision"].as_str().unwrap();
+        for rev in [None, Some("changed"), Some(revision)] {
+            let r = client
+                .post(format!("{url}/api/pair"))
+                .json(&json!({"code":code, "revision":rev, "platform":"mobile-member"}))
+                .send()
+                .await
+                .unwrap();
+            let accepted = role == "member" && rev == Some(revision);
+            assert_eq!(r.status().as_u16(), if accepted { 200 } else { 404 });
+        }
+        assert_eq!(pair(&url, code).await.0, if role == "member" { 404 } else { 200 });
+        k.shutdown().await;
+    }
+}

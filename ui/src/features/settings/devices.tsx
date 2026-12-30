@@ -4,7 +4,7 @@ import { ChangeDeviceAgents } from "./device-agents";
 import { DeviceCustomRoles } from "./device-custom-roles";
 import { AccessHistory } from "./access-history";
 import type { ExtraDevice } from "./team-access";
-import { useTicket } from "./ticket";
+import { MemberPhoneLink, useTicket } from "./ticket";
 import { TwoPeople } from "./two-people";
 import { Ellipsis, Plus } from "lucide-react";
 import { useState } from "react";
@@ -423,6 +423,7 @@ function Show({ code, onAgain }: { code: Pairing; onAgain: () => void }) {
           </>
         )
       )}
+      <MemberPhoneLink code={code} />
       <p className="flex items-center gap-1 font-mono text-xl tracking-widest">
         {code.code}
         <CopyButton

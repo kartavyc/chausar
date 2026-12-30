@@ -63,6 +63,9 @@ pub fn routes(ui: Option<PathBuf>) -> Router {
     match ui {
         Some(dir) => r
             .route("/", index_handler(dir.clone()))
+            .route("/phone", get(|| async { axum::response::Redirect::temporary("/phone/") }))
+            .route("/phone/", index_handler(dir.join("phone")))
+            .route("/phone/index.html", index_handler(dir.join("phone")))
             // Web client route at /app and nested paths (OB-remote-016).
             .route("/app", index_handler(dir.clone()))
             .route("/app/{*rest}", index_handler(dir.clone()))

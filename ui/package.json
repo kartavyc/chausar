@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "demo": "vite build demo --base ./ --config vite.config.ts --outDir ../../target/demo --emptyOutDir && node demo/check.mjs",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node ../apps/mobile/scripts/build.mjs --ui",
     "check": "tsc --noEmit && oxlint src tests && prettier --check src tests && vitest run",
     "format": "prettier --write src tests",
     "test": "vitest run",

@@ -1,0 +1,10 @@
+{
+  "name": "chausar-phone",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Same-origin member chat for phone browsers",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

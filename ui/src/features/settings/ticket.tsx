@@ -13,6 +13,17 @@ export function useTicket(code?: Pairing) {
   return { ...link, url: code.url! };
 }
 
+export function MemberPhoneLink({ code }: { code: Pairing }) {
+  const ticket = useTicket(code);
+  if (!ticket || ticket.local || code.role !== "member") return null;
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <CopyButton text={ticket.origin + "/phone/#code=" + ticket.code} label={t("Copy phone chat link")} />
+      {t("Member chat on a phone")}
+    </div>
+  );
+}
+
 export function TicketLink({ code, name }: { code: Pairing; name: string }) {
   const ticket = useTicket(code);
   if (!ticket) return null;
@@ -29,6 +40,7 @@ export function TicketLink({ code, name }: { code: Pairing; name: string }) {
         />
         {t("Open in the desktop app")}
       </div>
+      <MemberPhoneLink code={code} />
       {code.qr_svg && !ticket.local && (
         <details className="mt-2 text-sm">
           <summary className="cursor-pointer">{t("Show QR code")}</summary>

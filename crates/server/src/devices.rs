@@ -694,6 +694,11 @@ pub async fn pair(
         if chrome != crate::guard::panel(&headers) {
             return Ok(None);
         }
+        // The phone companion accepts only member invitations. A code
+        // intended for an owner or viewer must remain unconsumed.
+        if req.platform.as_deref() == Some("mobile-member") && (role != "member" || req.revision.is_none()) {
+            return Ok(None);
+        }
         let platform = if chrome {
             if req.panel_protocol != Some(1) || role != "member"
                 || !matches!(serde_json::from_str::<Vec<String>>(&workspaces), Ok(ids) if ids.len() == 1)

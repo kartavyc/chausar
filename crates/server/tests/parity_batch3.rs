@@ -61,7 +61,6 @@ async fn authenticated_http_and_socket_expiry_and_group_removal() {
     let sync_resp = http
         .post(format!("{base_url}/api/op/workspaces.sync_collections"))
         .bearer_auth(&owner_token)
-        .header("x-chausar-workspace", &ws_id)
         .header("x-chausar-route-ticket", &route_ticket)
         .json(&json!({"have": {}}))
         .send()
@@ -82,7 +81,6 @@ async fn authenticated_http_and_socket_expiry_and_group_removal() {
     let bad_resp = http
         .post(format!("{base_url}/api/op/workspaces.sync_collections"))
         .bearer_auth(&owner_token)
-        .header("x-chausar-workspace", &ws_id)
         .header("x-chausar-route-ticket", format!("{route_ticket}0"))
         .json(&json!({"have": {}}))
         .send()
@@ -114,7 +112,6 @@ async fn authenticated_http_and_socket_expiry_and_group_removal() {
     let revoked_resp = http
         .post(format!("{base_url}/api/op/workspaces.sync_collections"))
         .bearer_auth(&owner_token)
-        .header("x-chausar-workspace", &ws_id)
         .header("x-chausar-route-ticket", &route_ticket)
         .json(&json!({"have": {}}))
         .send()
@@ -170,7 +167,6 @@ async fn authenticated_http_and_socket_expiry_and_group_removal() {
     let ok_member = http
         .post(format!("{base_url}/api/op/workspaces.sync_collections"))
         .bearer_auth(&member_token)
-        .header("x-chausar-workspace", &ws_id)
         .json(&json!({"have": {}}))
         .send()
         .await
@@ -206,7 +202,6 @@ async fn authenticated_http_and_socket_expiry_and_group_removal() {
     let denied_member = http
         .post(format!("{base_url}/api/op/workspaces.sync_collections"))
         .bearer_auth(&member_token)
-        .header("x-chausar-workspace", &ws_id)
         .json(&json!({"have": {}}))
         .send()
         .await
