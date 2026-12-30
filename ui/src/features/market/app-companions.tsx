@@ -1,6 +1,9 @@
-import { useOp } from "@/engine";
+import { useHasAll, useOp } from "@/engine";
 import { t } from "@/i18n";
 import { openPanel } from "@/shell/panel";
+import { useOwner } from "@/shell/role";
+import { Link } from "@/shell/router";
+import { guides } from "./app-catalog";
 import { ours } from "./catalog-hi";
 import { packageRef } from "./index";
 import type { Listing } from "./words";
@@ -78,7 +81,7 @@ export function AppPackageChoice({ x }: { x: Listing }) {
           {s.status === "update" && (
             <span className="text-accent-text"> · {t("Skill update available")}</span>
           )}
-          {s.status === "conflict" && <span className="text-fail"> · {t("Different saved copy")}</span>}
+          {s.status === "conflict" && <span className="text-fail"> · {t("Skill conflict")}</span>}
           {s.status === "saved" && <span> · {t("Saved in this workspace")}</span>}
           <bdi className="block text-fg2">{ours(local, s.summary)}</bdi>
         </span>
@@ -87,6 +90,34 @@ export function AppPackageChoice({ x }: { x: Listing }) {
         <span className="mt-1 block text-accent-text">{t("Review the app and included skills")}</span>
       )}
     </button>
+  );
+}
+
+// A name collision may have no marketplace receipt. The installed skills list
+// includes workspace skills too, without guessing which saved ID the owner meant.
+export function AppSkillConflict({ x }: { x: Listing }) {
+  const owner = useOwner();
+  const apps = useHasAll(["mcp.list", "mcp.add", "mcp.test", "mcp.sign_in"]);
+  if (!owner || x.kind !== "mcp" || !x.app_review?.skills.some((s) => s.status === "conflict")) return null;
+  const guide = apps && !x.installed && guides().find((g) => directoryPackage(g.id, g.url, [x]));
+  return (
+    <div className="mt-2 space-y-2 text-sm wrap-anywhere">
+      <p>
+        {t(
+          "A skill may already use this name, or your saved copy may have changed. Check the name, instructions and publisher in Installed.",
+        )}
+      </p>
+      <div className="flex flex-wrap gap-x-4 gap-y-2 font-medium text-accent-text">
+        <Link className="hover:underline" to="/market?view=installed&kind=skill">
+          {t("Review installed skills")}
+        </Link>
+        {guide && (
+          <Link className="hover:underline" to={"/market?view=apps&app=" + guide.id}>
+            {t("Review app setup without the skill")}
+          </Link>
+        )}
+      </div>
+    </div>
   );
 }
 

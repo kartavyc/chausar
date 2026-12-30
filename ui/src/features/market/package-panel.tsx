@@ -14,6 +14,7 @@ import { effectWords } from "@/features/connections/words";
 import { PreviewButton, ReviewFromPreview } from "./public-preview";
 import { ReviewLinkedPlugin } from "./linked-plugin";
 import { useRefreshCatalog } from "./updates";
+import { AppSkillConflict } from "./app-companions";
 import { PackageReview } from "./package-review";
 import { Launch } from "./launch";
 import { Assignment } from "./assignment";
@@ -207,10 +208,13 @@ function Page({ d, pinned, linked }: { d: Detail; pinned?: boolean; linked?: boo
           <ul className="flex flex-col gap-2">
             {d.blocked.map((b) => (
               <li key={b}>
-                <Status tone="trouble">{said(b)}</Status>
+                <Status tone="trouble" className="max-w-full whitespace-normal! wrap-anywhere">
+                  {said(b)}
+                </Status>
               </li>
             ))}
           </ul>
+          <AppSkillConflict x={d} />
         </Section>
       )}
 

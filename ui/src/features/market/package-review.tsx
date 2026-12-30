@@ -47,8 +47,12 @@ export function PackageReview({ d, links = false }: { d: Detail; links?: boolean
                 {companion.description && companion.description !== companion.summary && (
                   <bdi className="block">{ours(local, companion.description)}</bdi>
                 )}
+                {companion.status === "saved" && (
+                  <p>{d.installed ? t("Saved in this workspace") : t("Your saved copy stays unchanged.")}</p>
+                )}
+                {companion.status === "new" && !d.installed && <p>{t("New draft for you to review.")}</p>}
                 {companion.status === "update" && <p>{t("Skill update available")}</p>}
-                {companion.status === "conflict" && <p>{t("Different saved copy")}</p>}
+                {companion.status === "conflict" && <p className="text-fail">{t("Skill conflict")}</p>}
               </div>
             )}
             <details>
@@ -69,11 +73,12 @@ export function PackageReview({ d, links = false }: { d: Detail; links?: boolean
               source &&
               (d.kind !== "mcp" ||
                 (companion &&
-                  companion.status !== "new" &&
+                  (companion.status === "saved" || companion.status === "update") &&
                   source === d.source.id &&
                   /^[a-f0-9]{64}$/.test(copy.content ?? ""))) && (
                 <Button
                   size="sm"
+                  className="h-auto! min-h-7 max-w-full py-1 whitespace-normal! wrap-anywhere touch:min-h-9"
                   onClick={() => {
                     const ref = packageRef({ kind, id, source: { id: source } });
                     openPanel(

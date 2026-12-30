@@ -2,7 +2,17 @@ export const appHi = {
   "Added source": "जोड़ा गया स्रोत",
   "Review current copy": "मौजूदा कॉपी जाँचें",
   "Skill update available": "कौशल का नया संस्करण उपलब्ध है",
-  "Different saved copy": "सहेजी गई कॉपी अलग है",
+  "Skill conflict": "सहेजा गया कौशल मेल नहीं खाता",
+  "A skill may already use this name, or your saved copy may have changed. Check the name, instructions and publisher in Installed.":
+    "इस नाम का कोई कौशल पहले से हो सकता है या आपकी सहेजी हुई कॉपी बदल गई हो सकती है। इंस्टॉल किए गए कौशलों में नाम, निर्देश और प्रकाशक जाँचें।",
+  "Review installed skills": "इंस्टॉल किए गए कौशल जाँचें",
+  "Review app setup without the skill": "कौशल के बिना ऐप का सेटअप जाँचें",
+  "Your saved copy stays unchanged.": "आपकी सहेजी हुई कॉपी नहीं बदलेगी।",
+  "New draft for you to review.": "आपकी समीक्षा के लिए नया मसौदा।",
+  "Skills for this app · {names}": "इस ऐप के कौशल · {names}",
+  "Saved skills stay unchanged. Review any new skills before using them.":
+    "सहेजे हुए कौशल नहीं बदलते। नए कौशल इस्तेमाल करने से पहले उन्हें जाँचें।",
+  "Sign in and choose tools separately in Connections.": "कनेक्शन में साइन इन करें और टूल अलग से चुनें।",
   "You can also review the app with a skill. Connecting here won’t install it.":
     "आप ऐप के साथ मिलने वाला कौशल भी जाँच सकते हैं। यहाँ खाता जोड़ने पर कौशल इंस्टॉल नहीं होगा।",
   "Update {title} to {version}?": "क्या {title} को संस्करण {version} पर अपडेट करें?",

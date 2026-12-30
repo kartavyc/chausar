@@ -133,6 +133,9 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
     },
   );
   const done = again.data ?? made;
+  // The receipt lists linked skills, including copies saved before this install.
+  // A refreshed catalogue cannot tell us which ones were new at commit time.
+  const appSkills = done?.kind === "mcp" && done.with.length > 0;
   const title = ours(d.identity.kind === "built_in", done?.title ?? d.title);
   const changed =
     replaced ||
@@ -199,15 +202,20 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
           <p className="text-sm text-fg2 wrap-anywhere">
             {t("Workspace · {name}", { name: ws.name })} · {t("Version {version}", { version: done.version })}
           </p>
-          {paired && (
-            <p className="text-sm text-fg2">
-              {t(
-                "New skills wait for your review. No tools are selected. Sign in and choose access separately in Connections.",
-              )}
+          {done.with.length > 0 && (
+            <p className="text-fg2 wrap-anywhere">
+              {appSkills
+                ? t("Skills for this app · {names}", {
+                    names: done.with.map((name) => ours(d.identity.kind === "built_in", name)).join(", "),
+                  })
+                : t("Also installed: {names}", { names: done.with.join(", ") })}
             </p>
           )}
-          {done.with.length > 0 && (
-            <p className="text-fg2">{t("Also installed: {names}", { names: done.with.join(", ") })}</p>
+          {appSkills && (
+            <p className="text-sm text-fg2">
+              {t("Saved skills stay unchanged. Review any new skills before using them.")}{" "}
+              {t("Sign in and choose tools separately in Connections.")}
+            </p>
           )}
           {routine && (
             <p role="status">
@@ -306,7 +314,7 @@ export function InstallDialog({ d, onClose }: { d: Detail; onClose: () => void }
           {d.parts && d.parts.length > 0 && (
             <div>
               <p className="mb-1 font-medium">{t("Included in this installation")}</p>
-              <ul className="list-disc space-y-2 pl-5">
+              <ul className="list-disc space-y-2 pl-5 wrap-anywhere">
                 {d.parts.map((part) => (
                   <li key={part.kind + "/" + part.id}>
                     {ours(part.identity.kind === "built_in", part.title)} · {part.version} · {part.publisher}{" "}
@@ -415,7 +423,7 @@ export function Steps({ x, leave }: { x: Installed; leave?: () => void }) {
           {other.map((s) => (
             <Row
               key={s.action + "-" + (s.target ?? "")}
-              title={<span className="font-normal">{said(s.label)}</span>}
+              title={<span className="font-normal whitespace-normal wrap-anywhere">{said(s.label)}</span>}
               meta={s.done ? <Status tone="done">{t("Done")}</Status> : <NextButton next={s} leave={leave} />}
             />
           ))}
