@@ -108,6 +108,8 @@ for (const hi of [false, true]) {
       const dialog = page.getByRole("dialog");
       const save = dialog.getByRole("button", { name: hi ? "डिफ़ॉल्ट बनाएँ" : "Set as default", exact: true });
       const open = async () => {
+        // After a stale review the selector stays disabled until the refreshed account list arrives.
+        await expect(chosen).toBeEnabled();
         await chosen.press("Enter");
         const option = page.getByRole("option", { name: label(other), exact: true });
         await expect(page.getByRole("option", { name: label(first), exact: true })).toBeFocused();
