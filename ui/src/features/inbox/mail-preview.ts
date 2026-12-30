@@ -10,7 +10,7 @@ function invalid(): never {
   throw new UnverifiedAttachment(t("The selected attachment could not be verified."));
 }
 
-function tooLarge(): never {
+export function tooLarge(): never {
   throw new MailPreviewError(t("This file is too large to preview. Ask the sender for a smaller copy."));
 }
 
@@ -42,6 +42,7 @@ export function previewKind(pick: MailAttachment) {
   if (!pick.available) return;
   if (pick.pdf_preview) return "pdf";
   if (/\.(png|jpe?g)$/i.test(pick.name)) return "image";
+  if (/\.xlsx$/i.test(pick.name)) return "workbook";
   if (/\.(csv|tsv)$/i.test(pick.name)) return "table";
   if (/\.txt$/i.test(pick.name)) return "text";
 }
@@ -50,7 +51,7 @@ export function unreadable() {
   return t("This file is damaged or in an unsupported format. Ask the sender for another copy.");
 }
 
-function malformed(): never {
+export function malformed(): never {
   throw new MailPreviewError(unreadable());
 }
 
@@ -180,11 +181,14 @@ function table(text: string, separator: string) {
 }
 
 export type MailContent =
-  { kind: "image"; src: string } | { kind: "text"; text: string } | { kind: "table"; rows: string[][] };
+  | { kind: "workbook"; sheets: { name: string; rows: string[][] }[] }
+  | { kind: "image"; src: string }
+  | { kind: "text"; text: string }
+  | { kind: "table"; rows: string[][] };
 
 export function mailContent(pick: MailAttachment, file: DownloadedMailAttachment): MailContent {
   const kind = previewKind(pick);
-  if (!kind || kind === "pdf") malformed();
+  if (!kind || kind === "pdf" || kind === "workbook") malformed();
   const data = attachmentBytes(pick, file);
   if (kind === "image") {
     const view = new DataView(data.buffer);
@@ -198,11 +202,23 @@ export function mailContent(pick: MailAttachment, file: DownloadedMailAttachment
   if (data.length > maxText) tooLarge();
   let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(data);
+    const encoding =
+      data[0] === 0xff && data[1] === 0xfe
+        ? "utf-16le"
+        : data[0] === 0xfe && data[1] === 0xff
+          ? "utf-16be"
+          : "utf-8";
+    text = new TextDecoder(encoding, { fatal: true }).decode(data);
   } catch {
     malformed();
   }
   if (!text.trim() || /[\p{Cc}\p{Bidi_Control}]/u.test(text.replace(/[\t\r\n]/g, ""))) malformed();
   if (kind === "text") return { kind, text };
+  const separator = /\.csv$/i.test(pick.name) && /^sep=([,;\t|])(?:\r\n?|\n)/i.exec(text);
+  if (separator) {
+    const rows = table(text.slice(separator[0].length), separator[1]!);
+    if (!rows.length) malformed();
+    return { kind, rows };
+  }
   return { kind, rows: table(text, /\.tsv$/i.test(pick.name) ? "\t" : ",") };
 }

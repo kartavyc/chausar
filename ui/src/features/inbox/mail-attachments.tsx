@@ -13,6 +13,7 @@ import {
   UnverifiedAttachment,
   previewKind,
 } from "./mail-preview";
+import { mailWorkbook } from "./mail-workbook";
 import { MailPreviewImage, MailPreviewView } from "./mail-preview-view";
 
 type Choice = MailAttachment & { pdf_preview?: boolean | null; wire_bytes?: number | null };
@@ -26,6 +27,8 @@ function previewLabel(choice: Choice) {
       return t("Preview PDF");
     case "image":
       return t("Preview image");
+    case "workbook":
+      return t("Preview spreadsheet");
     case "table":
       return t("Preview table");
     case "text":
@@ -126,7 +129,11 @@ export function AttachmentChoices({
 export function MailAttachments({
   threadId,
   message,
+  account,
+  version,
 }: {
+  account?: string;
+  version?: string;
   threadId: string;
   message: Pick<InboxMessage, "id" | "meta" | "attachments" | "external_id">;
 }) {
@@ -149,18 +156,20 @@ export function MailAttachments({
     <MailAttachmentLookup
       key={JSON.stringify([
         ws,
+        version,
         threadId,
         message.id,
         message.external_id,
         meta.approval_mailbox,
         meta.message_id,
       ])}
+      account={account}
       target={{ thread_id: threadId, message_id: message.id }}
     />
   );
 }
 
-function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
+function MailAttachmentLookup({ target, account }: { target: AttachmentMessage; account?: string }) {
   const call = useCall();
   const action = useRef<AbortController | undefined>(undefined);
   const [choices, setChoices] = useState<MailAttachment[]>();
@@ -202,7 +211,13 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
         if (pick.pdf_preview) {
           const previous = preview && "file" in preview ? preview.file : undefined;
           setPreview({ pick, file, page: mailPdfPage(pick, file, page, previous) });
-        } else setPreview({ pick, content: mailContent(pick, file) });
+        } else {
+          const content =
+            previewKind(pick) === "workbook"
+              ? await mailWorkbook(pick, file, request.signal)
+              : mailContent(pick, file);
+          if (!request.signal.aborted) setPreview({ pick, content });
+        }
 
         return;
       }
@@ -271,6 +286,11 @@ function MailAttachmentLookup({ target }: { target: AttachmentMessage }) {
             }
           }}
         >
+          {account && (
+            <p className="mb-2 text-sm text-fg2 wrap-anywhere">
+              {t("Account")} · <bdi>{account}</bdi>
+            </p>
+          )}
           {!preview ? (
             <p role="status">{t("Reading attachment…")}</p>
           ) : "content" in preview ? (

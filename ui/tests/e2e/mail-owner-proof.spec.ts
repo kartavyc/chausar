@@ -92,7 +92,9 @@ test("review and search a synthetic invoice without downloading or following lin
     await dialog.getByRole("button", { name: "Next" }).press("Enter");
     await expect(dialog.getByText("=SUM(1)")).toBeVisible();
     await expect(dialog.locator("img, a, iframe, object, script")).toHaveCount(0);
+    await dialog.getByRole("checkbox", { name: "Keep the first row as headings" }).press("Space");
     await dialog.getByRole("searchbox").fill("shah");
+    await expect(dialog.getByRole("columnheader", { name: "amount" })).toBeVisible();
     await expect(dialog.getByRole("rowheader")).toHaveText("26");
     await expect(dialog.getByText("0008")).toBeVisible();
     await page.keyboard.press("Escape");

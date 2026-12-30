@@ -91,7 +91,7 @@ export function SavedDraft({
   const changed = review !== undefined && review !== snapshot();
   const label = files ? t("Review files") : t("Review draft");
   const copy = (withFiles?: Picked[]) => {
-    if (hasCopies && (!copies?.reply_source || !current || (files && !withFiles)))
+    if (hasCopies && (!copies?.reply_source || !current))
       return withFiles ? null : (
         <Button size="sm" onClick={() => show(undefined)}>
           {t("Cancel")}
@@ -108,7 +108,7 @@ export function SavedDraft({
             withFiles,
             current && (!files || !!withFiles),
             parent,
-            copies?.addresses,
+            files && !withFiles ? undefined : copies?.addresses,
           );
           editing.current = true;
           show(undefined);
@@ -199,6 +199,7 @@ export function SavedDraft({
                 </>
               ) : files ? (
                 <ReviewFiles
+                  email={mailChannel(view.thread.channel)}
                   files={files}
                   allowed={view.can_attach_files}
                   copy={copy}
@@ -245,11 +246,13 @@ export function SavedDraft({
 }
 
 function ReviewFiles({
+  email,
   files,
   allowed,
   sendButton,
   copy,
 }: {
+  email: boolean;
   files: Picked[];
   allowed: boolean;
   sendButton: (warning?: string) => React.ReactNode;
@@ -258,7 +261,7 @@ function ReviewFiles({
   const selection = useSelection(files, allowed, true);
   return (
     <>
-      <FileList selection={selection} />
+      <FileList review={email} selection={selection} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         {copy()}
         {!selection.blocked && copy(files)}

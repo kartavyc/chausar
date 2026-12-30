@@ -167,6 +167,9 @@ test("inspect a mail PDF on demand, then refuse the part if its folder changes",
       const preview = page.getByRole("dialog", { name: "proof.pdf" });
       await expect(preview.getByText("Page 1 of 2")).toBeVisible({ timeout: 15_000 });
       await expect(preview.getByRole("img")).toHaveAttribute("src", /^data:image\/png;base64,iVBOR/);
+      await preview.getByRole("button", { name: "Zoom in" }).press("Enter");
+      await expect(preview.getByText("150%")).toBeVisible();
+      expect(reads()).toHaveLength(1);
       await preview.getByRole("button", { name: "Next" }).click();
       await expect(preview.getByText("Page 2 of 2")).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press("Escape");

@@ -32,6 +32,22 @@ it("keeps literal invoice values, quoted lines, blank fields and escaped quotes"
   });
 });
 
+it("reads explicit Excel separators and Unicode price lists without converting codes or rupees", () => {
+  expect(content("rates.csv", 'sep=;\r\ncode;price\n0003;"₹1,250"')).toEqual({
+    kind: "table",
+    rows: [
+      ["code", "price"],
+      ["0003", "₹1,250"],
+    ],
+  });
+  expect(content("rates.tsv", Buffer.from("\uFEFFचाय\t₹250", "utf16le"))).toEqual({
+    kind: "table",
+    rows: [["चाय", "₹250"]],
+  });
+  expect(() => content("sheet.csv", "sep=;\n")).toThrow("unsupported");
+  expect(previewKind({ ...part, name: "invoice.XLSX" })).toBe("workbook");
+});
+
 it("keeps markup, URLs and formulas as text in both readers, with bounded pages", () => {
   const data = "<img src=https://outside.invalid>\n=SUM(1)\n" + "item\n".repeat(24);
   for (const name of ["bill.csv", "note.txt"]) {
@@ -47,7 +63,7 @@ it("keeps markup, URLs and formulas as text in both readers, with bounded pages"
 });
 
 it("rejects stale bytes, malformed text and unsupported formats without opening anything", () => {
-  for (const name of ["bill.pdf", "bill.svg", "bill.html", "bill.xlsx", "bill.csv.exe"]) {
+  for (const name of ["bill.pdf", "bill.svg", "bill.html", "bill.xlsm", "bill.xls", "bill.csv.exe"]) {
     expect(previewKind({ ...part, name })).toBeUndefined();
     expect(() => content(name, "anything")).toThrow("unsupported");
   }

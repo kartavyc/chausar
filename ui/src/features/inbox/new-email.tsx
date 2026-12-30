@@ -228,6 +228,7 @@ function Draft({
           </p>
         </div>
         <FileList
+          review
           selection={selection}
           disabled={busy}
           remove={(pin) => setFiles((all) => all.filter((file) => file.id !== pin.id))}

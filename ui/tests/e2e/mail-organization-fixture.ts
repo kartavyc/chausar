@@ -7,7 +7,15 @@ const parent = "Projects";
 const quote = (value: string) => JSON.stringify(value);
 const password = "loopback-test-only";
 
-type Mail = { pdf?: string; subject: string; id: string; raw: string; flags: Set<string> };
+type Mail = {
+  part?: string;
+  filename: string;
+  subtype: string;
+  subject: string;
+  id: string;
+  raw: string;
+  flags: Set<string>;
+};
 
 export async function organizationMailbox(address: string, destination = archive) {
   const inbox = new Map<number, Mail>();
@@ -126,12 +134,16 @@ export async function organizationMailbox(address: string, destination = archive
               return prefix + " RFC822.SIZE " + Buffer.byteLength(mail.raw) + ")\r\n";
             const body = (name: string, raw: string) =>
               name + " {" + Buffer.byteLength(raw) + "}\r\n" + raw + ")\r\n";
-            if (mail.pdf && cmd.includes("BODYSTRUCTURE")) {
+            if (mail.part && cmd.includes("BODYSTRUCTURE")) {
               const header = "Message-ID: " + mail.id + "\r\n\r\n";
               const structure =
-                '(("text" "plain" NIL NIL NIL "7bit" 12 1)("application" "pdf" NIL NIL NIL "base64" ' +
-                mail.pdf.length +
-                ' NIL ("attachment" ("filename" "proof.pdf")) NIL) "mixed")';
+                '(("text" "plain" NIL NIL NIL "7bit" 12 1)("application" ' +
+                quote(mail.subtype) +
+                ' NIL NIL NIL "base64" ' +
+                mail.part.length +
+                ' NIL ("attachment" ("filename" ' +
+                quote(mail.filename) +
+                ')) NIL) "mixed")';
               return (
                 prefix +
                 " FLAGS () BODY[HEADER.FIELDS (MESSAGE-ID)]<0> {" +
@@ -143,8 +155,8 @@ export async function organizationMailbox(address: string, destination = archive
                 ")\r\n"
               );
             }
-            if (mail.pdf && cmd.includes("BODY.PEEK[2]"))
-              return prefix + " FLAGS () " + body("BODY[2]<0>", mail.pdf);
+            if (mail.part && cmd.includes("BODY.PEEK[2]"))
+              return prefix + " FLAGS () " + body("BODY[2]<0>", mail.part);
             if (cmd.includes("HEADER.FIELDS (MESSAGE-ID)"))
               return (
                 prefix +
@@ -210,7 +222,8 @@ export async function organizationMailbox(address: string, destination = archive
     held,
     commands,
     state,
-    receive(subject: string, replyTo?: string, pdf?: string) {
+    receive(subject: string, replyTo?: string, part?: string, filename = "proof.pdf") {
+      const subtype = filename.endsWith(".pdf") ? "pdf" : "octet-stream";
       const uid = nextInbox++;
       const id = "<mail-" + uid + "@sender.example.invalid>";
       const raw = [
@@ -220,24 +233,24 @@ export async function organizationMailbox(address: string, destination = archive
         "Message-ID: " + id,
         ...(replyTo ? ["References: " + replyTo, "In-Reply-To: " + replyTo] : []),
         "Date: Mon, 28 Dec 2026 12:00:00 +0000",
-        ...(pdf ? ['Content-Type: multipart/mixed; boundary="fixture"', "", "--fixture"] : []),
+        ...(part ? ['Content-Type: multipart/mixed; boundary="fixture"', "", "--fixture"] : []),
         "Content-Type: text/plain; charset=utf-8",
         "",
         "Details for " + subject,
-        ...(pdf
+        ...(part
           ? [
               "--fixture",
-              "Content-Type: application/pdf",
-              'Content-Disposition: attachment; filename="proof.pdf"',
+              "Content-Type: application/" + subtype,
+              "Content-Disposition: attachment; filename=" + quote(filename),
               "Content-Transfer-Encoding: base64",
               "",
-              pdf,
+              part,
               "--fixture--",
             ]
           : []),
         "",
       ].join("\r\n");
-      inbox.set(uid, { id, subject, raw, pdf, flags: new Set(["\\Flagged"]) });
+      inbox.set(uid, { id, subject, raw, part, filename, subtype, flags: new Set(["\\Flagged"]) });
       return { uid, id };
     },
     async connect(app: Stage, workspace: string) {

@@ -578,3 +578,23 @@ it("drops the filing review when a mailbox changes and hides it on older engines
   expect(button("Email filing rules")).toBeUndefined();
   expect(calls.one).toHaveBeenCalledTimes(1);
 });
+
+it("retires a pending attachment preview on reconnect, even with the same address and message", async () => {
+  const pending = Promise.withResolvers<object>();
+  const text = { ...choice, name: "price.txt" };
+  calls.one.mockResolvedValueOnce([text]).mockReturnValueOnce(pending.promise);
+  const open = (version: string) =>
+    show(
+      <MailAttachments message={message} threadId="thread" version={version} account="shop@example.test" />,
+    );
+  await open("first");
+  await click(lookup);
+  await click("Preview price.txt, MIME part 2");
+  const signal = calls.one.mock.calls[1]?.[2];
+  await open("second");
+  expect(signal.aborted).toBe(true);
+  await act(() => pending.resolve({ ...text, base64: btoa("Private cost") }));
+  expect(page.body.textContent).not.toContain("Private cost");
+  expect(button("Dismiss dialog")).toBeUndefined();
+  expect(button("Preview price.txt, MIME part 2")).toBeUndefined();
+});

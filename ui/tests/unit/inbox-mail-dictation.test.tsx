@@ -1,10 +1,10 @@
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { InboxMessage, ThreadView } from "@/contracts";
+import type { Connection, InboxMessage, ThreadView } from "@/contracts";
 import { Ear, wav } from "@/features/chat/voice";
 import { Composer } from "@/features/inbox/composer";
-import { useReplyDrafts } from "@/features/inbox/drafts";
+import { replySender, useReplyDrafts } from "@/features/inbox/drafts";
 import { NewEmail } from "@/features/inbox/new-email";
 import { t } from "@/i18n";
 import { prefs } from "@/kit/prefs";
@@ -181,8 +181,22 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-function Inbox({ to = recipient, from = sender, revision = "first", closed = false, voicePaused = false }) {
-  const editor = useReplyDrafts();
+function Inbox({
+  to = recipient,
+  from = sender,
+  revision = "first",
+  closed = false,
+  voicePaused = false,
+  session,
+}: {
+  to?: string;
+  from?: string;
+  revision?: string;
+  closed?: boolean;
+  voicePaused?: boolean;
+  session?: object;
+}) {
+  const editor = useReplyDrafts(session);
   if (closed) return null;
   return (
     <Composer
@@ -460,4 +474,54 @@ it("adds Cc deliberately and drops a pending dictation when the copy list change
     }),
     expect.any(AbortSignal),
   );
+});
+
+it("keeps a copy in one login across Inbox visits and requires review after a newer message", async () => {
+  const login = {};
+  await show(<Inbox session={login} />);
+  await click("Review files");
+  await click("Edit a copy");
+  await act(() => changeBody("Private Friday price"));
+  await show(null);
+  await show(<Inbox session={{}} />);
+  expect(output()).toEqual([""]);
+  expect(page.body.textContent).not.toContain(file.path);
+  await show(<Inbox session={login} to="different@example.test" />);
+  expect(output()).toEqual([""]);
+  await show(<Inbox session={login} revision="second" />);
+  expect(output()).toEqual(["Private Friday price"]);
+  for (const value of [subject, file.path]) expect(page.body.textContent).toContain(value);
+  for (const action of ["Send", "Save as draft"]) expect(button(action)?.getAttribute("disabled")).toBe("");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("only restores the sender from a matching connected account and current reply offer", () => {
+  const mailbox = {
+    id: "desk",
+    connector: "mail",
+    workspace_id: "shop",
+    state: "ready",
+    label: "Workshop",
+    account: { email: sender },
+  } as Connection;
+  const current = { ...view, thread: { ...view.thread, workspace_id: "shop" } };
+  expect(replySender(current, [mailbox])).toBe(sender);
+  for (const change of [
+    { id: "other" },
+    { account: null },
+    { workspace_id: "elsewhere" },
+    { connector: "gmail" },
+    { orphaned: true },
+    { state: "needs_attention" as const },
+  ])
+    expect(replySender(current, [{ ...mailbox, ...change }])).toBeUndefined();
+  expect(
+    replySender(
+      {
+        ...current,
+        reply_copies: { sender: "other@example.test" } as NonNullable<ThreadView["reply_copies"]>,
+      },
+      [mailbox],
+    ),
+  ).toBeUndefined();
 });

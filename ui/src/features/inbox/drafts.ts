@@ -1,5 +1,7 @@
+import type { Connection, ThreadView } from "@/contracts";
 import type { ReplyCc } from "./copies";
 import { useState } from "react";
+import { store, useStore, type Store } from "@/kit/store";
 import { appendWords } from "./dictation";
 import type { Picked } from "./files";
 
@@ -16,21 +18,69 @@ type Draft = {
 
 export type EditorProps = ReturnType<typeof useReplyDrafts>;
 
-export function useReplyDrafts() {
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+// A label or an internal connection id is not a sending address. When the two
+// reads disagree, wait for the current account before reopening private words.
+export function replySender(view: ThreadView, accounts: Connection[]) {
+  const { thread, reply_copies } = view;
+  const account = accounts.find(
+    (row) =>
+      row.id === thread.connection_id &&
+      row.workspace_id === thread.workspace_id &&
+      row.connector === thread.channel &&
+      row.state === "ready" &&
+      !row.orphaned,
+  );
+  const sender = account?.account?.email;
+  if (!sender?.trim() || (reply_copies && reply_copies.sender !== sender)) return;
+  return sender;
+}
+
+type Replies = Record<string, Draft>;
+// Only the owner’s email editor survives leaving Inbox. A new login gets a new engine.
+// Keep the words and reviewed file identities out of browser storage and query data.
+const sessions = new WeakMap<object, Store<Replies>>();
+
+export function useReplyDrafts(session?: object) {
+  const [local] = useState(() => store<Replies>(null, {}));
+  let memory = session && sessions.get(session);
+  if (!memory && session) {
+    memory = store<Replies>(null, {});
+    sessions.set(session, memory);
+  }
+  const current = memory ?? local;
+  const drafts = useStore(current);
+  const setDrafts = (update: (was: Replies) => Replies) =>
+    current.set((was) => {
+      const next = update(was);
+      if (!session || next === was) return next;
+      const ids = Object.keys(next);
+      if (ids.length > 32) delete next[ids[0]!];
+      return next;
+    });
   // Edits replace the body, including when the owner clears it before typing
   // again. Only an explicit copy or a file choice replaces the reviewed fields.
   const put = (id: string, draft: Draft) =>
     setDrafts((was) => {
-      const { files, subject, parent, cc } = was[id] ?? {};
-      return { ...was, [id]: { files, subject, parent, cc, ...draft } };
+      const { [id]: previous, ...rest } = was;
+      const { files, subject, parent, cc } = previous ?? {};
+      const next = { files, subject, parent, cc, ...draft };
+      if (
+        !next.text &&
+        !next.files?.length &&
+        !next.cc &&
+        !next.parent &&
+        next.subject == null &&
+        !next.before
+      )
+        return rest;
+      return { ...rest, [id]: next };
     });
   const append = (id: string, words: string, revision: string) => {
     const key = crypto.randomUUID();
     setDrafts((was) => {
-      const previous = was[id];
+      const { [id]: previous, ...rest } = was;
       return {
-        ...was,
+        ...rest,
         [id]: {
           ...previous,
           before: undefined,

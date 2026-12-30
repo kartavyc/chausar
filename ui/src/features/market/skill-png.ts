@@ -1,3 +1,4 @@
+import { crc32 } from "@/kit/read-zip";
 import { t } from "@/i18n";
 
 export const invalid = () =>
@@ -6,15 +7,6 @@ export const invalid = () =>
       "Use a still, 8-bit grayscale or RGB PNG up to 200 KB and 1024 × 1024 pixels. Export without interlacing or extra metadata.",
     ),
   );
-
-export function crc32(bytes: Uint8Array) {
-  let crc = -1;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  return ~crc >>> 0;
-}
 
 // Only accept a single raster. No text, profiles, animation frames, unknown
 // chunks or bytes after IEND. Check the dimensions before decompressing.

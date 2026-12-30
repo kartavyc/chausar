@@ -339,3 +339,45 @@ it("saves a Reply all selection for review and refuses a changed source before c
   expect(button("Send email with Cc")).toBeUndefined();
   expect(send).not.toHaveBeenCalled();
 });
+
+it("recovers only the words of a Cc reply whose reviewed files are no longer available", async () => {
+  mayDraft = true;
+  const offer = {
+    sender: "office@example.test",
+    message_id: "arrival",
+    subject: "Re: Booking",
+    mailbox_updated_at: 42,
+    source: "source",
+    addresses: ["peer@example.test"],
+  };
+  const mail = { ...view, thread: { ...view.thread, channel: "mail" }, reply_copies: offer };
+  const saved = [
+    {
+      ...draft,
+      id: "msg_cc_with_files",
+      meta: {
+        ...(draft.meta as object),
+        files: ["missing"],
+        cc_review: "review",
+        sending_account_id: offer.sender,
+        mail_reply: { message_id: offer.message_id },
+        owner_cc: { addresses: "peer@example.test", mailbox_updated_at: 42, reply_source: offer.source },
+      },
+    },
+  ];
+  await show({ view: mail, saved });
+  await click("Review files");
+  expect(button("Send email with Cc")).toBeUndefined();
+  await click("Copy text only");
+  expect(put).toHaveBeenCalledWith(
+    "one",
+    expect.objectContaining({
+      text: draft.text,
+      cc: undefined,
+      files: undefined,
+      parent: undefined,
+      subject: undefined,
+    }),
+  );
+  expect(send).not.toHaveBeenCalled();
+});

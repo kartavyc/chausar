@@ -4,7 +4,7 @@ import type { ThreadView, InboxMessage } from "@/contracts";
 import { useAction } from "@/engine";
 import { t } from "@/i18n";
 import { useMay } from "@/shell/role";
-import { Button, List, Textarea, ErrorNote, Field, Input } from "@/kit";
+import { Button, List, Textarea, ErrorNote, Field, Input, confirm } from "@/kit";
 import { VoiceButtons, VoiceLine } from "@/features/chat/talk";
 import { MailDictation, useDraftVoice } from "./dictation";
 import type { EditorProps } from "./drafts";
@@ -114,8 +114,9 @@ export function Composer({
   };
   const email = mailChannel(view.thread.channel);
   const shownSubject = subject ?? (copying && offer ? offer.subject : replySubject(view.thread));
-  const account = sender ?? view.thread.connection_id;
+  const account = email ? sender : (sender ?? view.thread.connection_id);
   const why =
+    (email && !account ? t("Check the recipient and account before replying.") : undefined) ??
     warning ??
     selection.blocked ??
     (linq && text.length > 670
@@ -135,7 +136,7 @@ export function Composer({
     send.error,
   );
   const repeated = matches(text);
-  const occupied = !!text || !!files.length || copying;
+  const occupied = !!text || !!files.length || !!cc || subject != null || !!parent;
   const noConfirmation = t("No confirmation yet. Check the original account before sending again.");
   const draft = useAction("inbox.draft", { onSuccess: (_out, input) => clear(scope, input.key) });
   const destination = voicePaused ? null : JSON.stringify([scope, sender, recipient, view.reply_revision]);
@@ -343,10 +344,39 @@ export function Composer({
         }
       />
       <FileList
+        review={email}
         selection={selection}
         disabled={busy || listening}
         remove={(p) => pick(files.filter((f) => f.id !== p.id))}
       />
+      {email && occupied && (
+        <div className="flex flex-wrap items-center justify-between gap-1">
+          <p className="text-xs text-mute">
+            {mayDraft
+              ? t("Save as draft to keep this reply after a reload.")
+              : t("Reloading closes this unsaved reply.")}
+          </p>
+          <Button
+            size="sm"
+            kind="ghost"
+            disabled={busy || listening}
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: t("Discard this reply?"),
+                  action: t("Discard unsaved reply"),
+                  danger: true,
+                })
+              ) {
+                clear(scope, key);
+                editor.current?.focus();
+              }
+            }}
+          >
+            {t("Discard unsaved reply")}
+          </Button>
+        </div>
+      )}
       {maySpeak && <VoiceLine v={voice} />}
       <div className="flex flex-wrap items-center gap-2">
         <Button

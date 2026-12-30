@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Settings } from "lucide-react";
 import { useEffect, useState, useDeferredValue } from "react";
 import type { Connection, ThreadRow } from "@/contracts";
-import { useAction, useOp, useWorkspace } from "@/engine";
+import { useAction, useEngine, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useMay, useOwner } from "@/shell/role";
 import {
@@ -42,8 +42,9 @@ import { PhoneEntry } from "./phone";
 import { PhoneMediaEntry } from "./phone-media";
 import { InboxSettings } from "./settings";
 import { History } from "./history";
+import { mailChannel } from "./check-sent";
 import { Composer } from "./composer";
-import { useReplyDrafts, type EditorProps } from "./drafts";
+import { replySender, useReplyDrafts, type EditorProps } from "./drafts";
 import { channelName } from "./channel";
 
 export const TOPICS = [
@@ -334,6 +335,11 @@ function Conversation({
   const mayReopen = useMay("inbox.reopen");
   const mayWrite = useMay("inbox.send");
   const owner = useOwner() === true;
+  const engine = useEngine();
+  const emailDrafts = useReplyDrafts(owner ? engine : undefined);
+  const email = !!view.data && mailChannel(view.data.thread.channel);
+  const sender =
+    email && view.data ? replySender(view.data, accounts) : account(view.data?.thread.connection_id);
   const unread = view.data?.messages.some((m) => m.direction === "in") && view.data.thread.unread > 0;
   // Opening a conversation clears Chausar's unread badge. It does not change IMAP flags.
   useEffect(() => {
@@ -446,15 +452,16 @@ function Conversation({
               v.thread.state !== "closed" &&
               v.person?.opted_out_at == null &&
               !v.person?.asked_forgotten &&
-              (v.reply_to && v.route ? (
+              (v.reply_to && v.route && (!email || sender) ? (
                 <Composer
-                  key={v.route}
+                  key={email ? JSON.stringify([v.route, sender, v.reply_to]) : v.route}
                   refresh={() => void view.refetch()}
                   view={v}
                   route={v.route}
-                  sender={account(v.thread.connection_id)}
+                  sender={sender}
                   recipient={v.reply_to}
-                  {...editor}
+                  {...(email && owner ? emailDrafts : editor)}
+                  voicePaused={editor.voicePaused}
                   thread={id}
                   scope={JSON.stringify([
                     v.thread.workspace_id,
@@ -462,6 +469,7 @@ function Conversation({
                     v.thread.person_id,
                     v.route,
                     id,
+                    ...(email ? [sender, v.reply_to] : []),
                   ])}
                   saved={v.messages.filter((m) => m.delivery === "draft").reverse()}
                 />

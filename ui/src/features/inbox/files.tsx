@@ -1,8 +1,11 @@
 import { useQueries } from "@tanstack/react-query";
 import { FileText, Paperclip, X } from "lucide-react";
-import { useState } from "react";
-import type { InboxMessage } from "@/contracts";
-import { opQuery, useEngine, useHasAll, useWorkspace, type StoredFile } from "@/engine";
+import { useCallback, useLayoutEffect, useState } from "react";
+import type { InboxMessage, Preview } from "@/contracts";
+import { opQuery, useCall, useEngine, useHasAll, useWorkspace, type StoredFile } from "@/engine";
+import { PdfPreview } from "@/features/chat/pdf-preview";
+import { TablePreview } from "@/features/files/table";
+import { MailPreviewView } from "./mail-preview-view";
 import { WorkspaceBrowse } from "@/features/chat/workspace-context";
 import { t } from "@/i18n";
 import { Button, Dialog, IconButton, bytes } from "@/kit";
@@ -72,6 +75,17 @@ export function savedFiles(d: InboxMessage): Picked[] | "review" | null {
   return expect;
 }
 
+function sameFile(pin: Picked, file: StoredFile, workspace: string) {
+  return (
+    file.workspace_id === workspace &&
+    file.id === pin.id &&
+    file.version === pin.version &&
+    file.path === pin.path &&
+    file.name === pin.name &&
+    file.sha256 === pin.sha256
+  );
+}
+
 export function useSelection(
   picks: Picked[],
   allowed: boolean,
@@ -96,18 +110,14 @@ export function useSelection(
     const warning =
       !enabled || q?.isError
         ? t("This file is no longer available for this reply.")
-        : !f
+        : !f || q?.isFetching
           ? t("Checking the file")
-          : f.id !== pin.id ||
-              f.version !== pin.version ||
-              f.path !== pin.path ||
-              f.name !== pin.name ||
-              f.sha256 !== pin.sha256
+          : !sameFile(pin, f, ws)
             ? saved
               ? t("This file changed. Copy the text and attach the correct version in a new reply.")
               : t("This file changed. Remove it and choose the version you want.")
             : (restricted(f) ?? extra?.(f));
-    return { pin, warning, size: warning ? undefined : f?.size };
+    return { pin, warning, size: warning ? undefined : f?.size, refresh: q?.refetch };
   });
   const full = total > 20 * mb ? t("Together, attachments must fit within 20 MB.") : undefined;
   const blocked = full ?? rows.find((row) => row.warning)?.warning;
@@ -168,17 +178,19 @@ export function Attach({
 
 export function FileList({
   selection,
+  review,
   remove,
   disabled,
 }: {
   selection: Selection;
+  review?: boolean;
   remove?: (pin: Picked) => void;
   disabled?: boolean;
 }) {
   if (!selection.rows.length) return null;
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      {selection.rows.map(({ pin, size, warning }) => (
+      {selection.rows.map(({ pin, size, warning, refresh }) => (
         <div key={pin.id} className="flex items-center gap-2 rounded-md border border-line px-3 py-2">
           <FileText size={16} aria-hidden className="shrink-0 text-mute" />
           <div className="min-w-0 flex-1 text-sm wrap-anywhere">
@@ -201,6 +213,9 @@ export function FileList({
               </p>
             )}
           </div>
+          {review && !warning && refresh && /\.(pdf|txt|csv|tsv|xlsx)$/i.test(pin.name) && (
+            <ReviewAttachment key={JSON.stringify(pin)} pin={pin} disabled={disabled} refresh={refresh} />
+          )}
           {remove && (
             <IconButton
               label={t("Remove {file} from reply", { file: pin.name })}
@@ -217,5 +232,102 @@ export function FileList({
         </p>
       )}
     </div>
+  );
+}
+
+// Reopen a reviewed attachment without going back through the picker. Never
+// follow a signed URL or substitute the latest bytes for the selected revision.
+function ReviewAttachment({
+  pin,
+  disabled,
+  refresh,
+}: {
+  pin: Picked;
+  disabled?: boolean;
+  refresh: () => Promise<unknown>;
+}) {
+  const call = useCall();
+  const workspace = useWorkspace().id;
+  const [open, show] = useState(false);
+  const [preview, setPreview] = useState<Preview | null>();
+  const { id, version, sha256 } = pin;
+  const read = useCallback(
+    async (signal: AbortSignal, pdf_page?: number) => {
+      const result = await call("files.preview", { id, version, reviewed_sha256: sha256, pdf_page }, signal);
+      if (!sameFile(pin, result.file, workspace) || restricted(result.file)) {
+        if (!signal.aborted) void refresh();
+        throw Error("File changed");
+      }
+      return result;
+    },
+    [call, pin, workspace, refresh, id, version, sha256],
+  );
+  useLayoutEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    void read(signal)
+      .then((result) => {
+        if (!signal.aborted) setPreview(result);
+      })
+      .catch(() => {
+        if (!signal.aborted) setPreview(null);
+      });
+    return () => controller.abort();
+  }, [open, read]);
+  return (
+    <>
+      <Button
+        size="sm"
+        kind="ghost"
+        disabled={disabled}
+        aria-label={t("Preview {file}, version {n}", { file: pin.name, n: version })}
+        onClick={() => {
+          setPreview(undefined);
+          show(true);
+        }}
+      >
+        {t("Preview")}
+      </Button>
+      {open && (
+        <Dialog
+          open
+          onOpenChange={(next) => {
+            show(next);
+            if (!next) setPreview(undefined);
+          }}
+          title={pin.name}
+          width="lg"
+          about={t("Version {n}", { n: version })}
+        >
+          {preview === undefined ? (
+            <p role="status">{t("Checking the file")}</p>
+          ) : preview?.kind === "pdf" ? (
+            <PdfPreview
+              preview={preview}
+              file={{
+                type: "file",
+                file_id: id,
+                name: pin.name,
+                version,
+                sha256,
+                size: preview.file.size,
+                mime: preview.file.mime,
+              }}
+              readPage={(page, signal) => read(signal, page)}
+            />
+          ) : preview?.kind === "table" ? (
+            <TablePreview p={preview} />
+          ) : preview?.text ? (
+            <>
+              {preview.truncated && <p role="status">{t("Only the start is shown.")}</p>}
+              <MailPreviewView name={pin.name} content={{ kind: "text", text: preview.text }} />
+            </>
+          ) : (
+            <p role="alert">{t("No preview for this file")}</p>
+          )}
+        </Dialog>
+      )}
+    </>
   );
 }

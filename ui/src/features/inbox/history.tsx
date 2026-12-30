@@ -12,6 +12,7 @@ import { Incomplete } from "./incomplete";
 import { ImportedReplyReview, needsImportedReview } from "./imported-reply";
 import { MailControls } from "./mail-controls";
 import { FormattedMail } from "./formatted-mail";
+import { mailTarget } from "./mail-organization";
 import { MailAttachments } from "./mail-attachments";
 import { AgentMailState, QueuedAgentMail, isAgentMail } from "./agent-mail";
 import { VoiceNote } from "./voice-note";
@@ -80,7 +81,7 @@ export function History({
               owner && v.thread.channel === "mail" && m.direction === "in" ? (
                 <>
                   <FormattedMail thread={v.thread} message={m} account={connection} />
-                  {m.attachments.length > 0 && <MailAttachments threadId={v.thread.id} message={m} />}
+                  {m.attachments.length > 0 && <IncomingFiles view={v} message={m} connection={connection} />}
                 </>
               ) : undefined
             }
@@ -107,6 +108,27 @@ export function History({
         ))}
       </ol>
     </>
+  );
+}
+
+function IncomingFiles({
+  view,
+  message,
+  connection,
+}: {
+  view: ThreadView;
+  message: InboxMessage;
+  connection?: Connection;
+}) {
+  const target = mailTarget(view.thread, message, connection);
+  if (!target) return null;
+  return (
+    <MailAttachments
+      threadId={view.thread.id}
+      message={message}
+      account={target.account}
+      version={target.version}
+    />
   );
 }
 
