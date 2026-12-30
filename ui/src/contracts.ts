@@ -3219,6 +3219,7 @@ export type ClientKeyReader = {
 };
 
 export type ClientKeySettings = {
+  scripts_off?: string[];
   requests_per_hour: number;
   /** Requests one key can make in a rolling minute, including reads. */
   requests_per_minute: number;
@@ -6806,6 +6807,10 @@ export type GetPortrait = {
   /** The saved revision, or the exact review bound for a pending proposal. */
   revision: string;
   proposal_id?: string | null;
+};
+
+export type GetScriptAccess = {
+  agent_id?: string | null;
 };
 
 export type GitChange = {
@@ -17202,6 +17207,16 @@ export type Scratchpad = {
 
 export type ScratchpadScope = "shared" | "private";
 
+export type ScriptAccess = {
+  agent_id?: string | null;
+  choice: ScriptChoice;
+  default_on: boolean;
+  effective_on: boolean;
+  revision: string;
+};
+
+export type ScriptChoice = "default" | "on" | "off";
+
 export type Scroll = {
   id: string;
   next: number;
@@ -17794,6 +17809,11 @@ export type SetRule = {
   scope: Scope2;
   choice: Choice3;
   seen: string;
+};
+
+export type SetScriptAccess = {
+  previous: ScriptAccess;
+  choice: ScriptChoice;
 };
 
 export type SetServerAgentLimit = {
@@ -22887,6 +22907,8 @@ export interface Ops {
   "agents.resume": { input: ById; output: Agent };
   /** Save workspace instructions (admin) */
   "agents.save_workspace_rules": { input: SaveRules; output: RulesFile };
+  /** Review local script access (read) */
+  "agents.script_access": { input: GetScriptAccess; output: ScriptAccess };
   /** See instructions and style for every agent on this server (read) */
   "agents.server_guidance": { input: Empty; output: ServerGuidance };
   /** See the server’s agent limit (read) */
@@ -22907,6 +22929,8 @@ export interface Ops {
   "agents.set_opening_plans": { input: SetOpeningPlans; output: OpeningPlans };
   /** Change an agent’s picture (admin) */
   "agents.set_portrait": { input: SetPortrait; output: string | null };
+  /** Change local script access (admin) */
+  "agents.set_script_access": { input: SetScriptAccess; output: ScriptAccess };
   /** Change instructions and style for every agent on this server (admin) */
   "agents.set_server_guidance": { input: SetServerGuidance; output: ServerGuidance };
   /** Change the server’s agent limit (admin) */

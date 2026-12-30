@@ -1,26 +1,10 @@
-import type { Agent } from "@/contracts";
+import type { Agent, ScriptChoice as Choice } from "@/contracts";
 import { useAction, useHasAll, useOp, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { ErrorNote, Field, Section, Select, Waiting } from "@/kit";
 
 const read = "agents.script_access";
 const write = "agents.set_script_access";
-type Choice = "default" | "on" | "off";
-type Setting = {
-  agent_id?: string | null;
-  choice: Choice;
-  effective_on: boolean;
-  default_on: boolean;
-  revision: string;
-};
-type ScriptOperations = {
-  [read]: { input: { agent_id?: string | null }; output: Setting };
-  [write]: { input: { previous: Setting; choice: Choice }; output: Setting };
-};
-
-declare module "@/contracts" {
-  interface Ops extends ScriptOperations {}
-}
 
 export function ScriptChoice({ agent }: { agent?: Agent }) {
   const supported = useHasAll([read, write]);

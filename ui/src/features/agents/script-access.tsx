@@ -88,7 +88,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
                           key={JSON.stringify([server.id, server.url, workspace.id, agent.id, audience])}
                           audience={audience}
                           group={data[audience]}
-                          scriptsOff={(data as ClientKeySettingsOutput).scripts_off}
+                          scriptsOff={data.scripts_off}
                           readers={data.readers}
                           agents={agents.data}
                           agent={agent}
@@ -119,7 +119,7 @@ export function ScriptAccess({ agent }: { agent: Agent }) {
 }
 
 function keyStatus(data: Output<"devices.client_key_settings">, audience: "mcp" | "model", agent: string) {
-  if ((data as ClientKeySettingsOutput).scripts_off?.includes(agent)) return t("Local scripts are off");
+  if (data.scripts_off?.includes(agent)) return t("Local scripts are off");
   const group = data[audience];
   if (!group.endpoint) return t("Endpoint off");
   const count = group.keys.filter(

@@ -109,7 +109,7 @@ export function ClientKeys() {
                   <KeyGroup
                     audience={audience}
                     group={data[audience]}
-                    scriptsOff={(data as Settings).scripts_off}
+                    scriptsOff={data.scripts_off}
                     readers={data.readers}
                     agents={agents.data}
                     workspace={name}
