@@ -250,7 +250,7 @@ function LocalSettings() {
             {!elsewhere && <ComputerHost />}
             {s.permissions.platform === "macos" ? (
               <MacPermissions
-                key={JSON.stringify([server.id, ws.id])}
+                key={JSON.stringify(["permissions", server.id, ws.id])}
                 status={status}
                 sessions={sharing ? sessions : undefined}
               />

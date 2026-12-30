@@ -116,6 +116,7 @@ for (const hi of [false, true]) {
     const retry = dialog.getByRole("button", { name: hi ? "फिर जाँचें" : "Check again", exact: true });
     const allowed = hi ? "अनुमति है" : "Allowed";
     const missing = hi ? "अभी अनुमति नहीं" : "Not allowed yet";
+    await expect(row).toHaveCount(1);
     await expect(row.getByText(missing, { exact: true })).toHaveCount(2);
     await start.scrollIntoViewIfNeeded();
     if (!hi) await page.screenshot({ path: info.outputPath("mac-permissions-settings.png") });
