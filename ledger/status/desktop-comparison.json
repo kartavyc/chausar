@@ -1457,9 +1457,9 @@
       },
       {
         "id": "OB-automation-009",
-        "status": "partial",
+        "status": "tested",
         "file": "ui/tests/e2e/event-routine.spec.ts",
-        "note": "Owner chats can prepare a draft from authenticated app events. A person can edit exact filters, set or replace the secret, review and activate. No hosted relay, channel setup or automatic handoff of secrets to senders."
+        "note": "A direct request from the owner can create a draft or suggest a change to an existing event filter. Only the reviewed version goes live. A local signed event still uses the original filter until then. Tests cover stale edits, unattended runs, duplicate deliveries and restart. Hosted delivery and third-party setup remain unverified."
       },
       {
         "id": "OB-automation-010",
