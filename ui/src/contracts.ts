@@ -306,6 +306,13 @@ export type Adjust = {
   vibrance?: number;
 };
 
+export type AdminAgent = {
+  id: string;
+  name: string;
+  level: AgentLevel;
+  archived: boolean;
+};
+
 export type AdminCandidate = {
   device_id: string;
   device_name: string;
@@ -313,6 +320,19 @@ export type AdminCandidate = {
   teammate: string;
   platform?: string | null;
   created_at: number;
+};
+
+export type AdminTarget = {
+  device_id: string;
+  member: string;
+  team_member: boolean;
+  role: Role;
+  created_at: number;
+  includes_future: boolean;
+  roles: string[];
+  agents: AdminAgent[];
+  identity: string;
+  revision: string;
 };
 
 export type AdoptIn = {
@@ -3058,6 +3078,8 @@ export type CheckSent = {
 
 export type CheckStatus = {
   hourly: boolean;
+  preference?: string;
+  automatic_downloads?: boolean;
   last_checked_at?: number | null;
   next_check_at?: number | null;
   outcome: CheckOutcome;
@@ -3323,6 +3345,12 @@ export type CodeTry = {
 export type CodexAction = {
   action: "check";
   hourly?: boolean | null;
+  preference?: string | null;
+} | {
+  action: "automatic_downloads";
+  enabled: boolean;
+  preference: string;
+  revision: string;
 } | {
   action: "download";
   version: string;
@@ -3354,6 +3382,7 @@ export type CodexAction = {
 };
 
 export type CodexDownload = {
+  automatic?: boolean;
   id: string;
   version: string;
   total: number;
@@ -4648,12 +4677,20 @@ export type DelegatedAgentDevice = {
 };
 
 export type DelegatedAgentReview = {
+  target?: string | null;
+  targets?: DelegatedTarget[] | null;
   revision: string;
   workspace_id: string;
   workspace_name: string;
   member_name: string;
   agents: TeamAgentChoice[];
   devices: DelegatedAgentDevice[];
+};
+
+export type DelegatedTarget = {
+  key: string;
+  member: string;
+  suffix: string;
 };
 
 export type DeleteEmailAccount = {
@@ -4705,18 +4742,36 @@ export type DesignSet = {
   presets: string[];
 };
 
+export type DesktopAudience = {
+  agent: string;
+  chat: string;
+  group: boolean;
+};
+
 export type DesktopPageTarget = {
   id: string;
   page: string;
   version: number;
   /** The native installation's saved scope. Omitted only when reviewing an installation. */
   scope?: string | null;
+  /** Native windows bind even a render to their own saved copy. */
+  launcher?: string | null;
+  revision?: string | null;
 };
 
 export type DesktopQuestion = {
   run_id: string;
   state: string;
   text?: string | null;
+};
+
+export type DesktopUpgrade = {
+  from: number;
+  keep_ask: boolean;
+  keep_notify: boolean;
+  seen: string;
+  /** Fresh even when the same choices are saved twice on one version. */
+  revision: string;
 };
 
 export type Detail = {
@@ -8313,6 +8368,7 @@ export type Limit = {
 };
 
 export type LimitDelegatedAccess = {
+  target?: string | null;
   revision: string;
   limits: Record<string, AgentLevel>;
 };
@@ -8852,6 +8908,40 @@ export type MailSuggestion = {
 export type Mailbox = {
   connection_id: string;
   account_id: string;
+};
+
+export type MailboxDraftChange = {
+  request: MailboxDraftRequest;
+  review: string;
+};
+
+export type MailboxDraftRequest = {
+  thread_id: string;
+  connection_id: string;
+  mail_edit: string;
+  reply_revision: string;
+  source: string;
+  from: string;
+  to: string;
+  /** Omitted to inspect or discard the current copy. */
+  reply?: MailboxLetter | null;
+};
+
+export type MailboxDraftResult = {
+  receipt_id: string;
+};
+
+export type MailboxDraftReview = {
+  folder: string;
+  previous?: MailboxLetter | null;
+  review: string;
+};
+
+export type MailboxLetter = {
+  subject: string;
+  text: string;
+  cc: string[];
+  parent: string;
 };
 
 export type Make = {
@@ -16144,7 +16234,9 @@ export type ReviewComparison = {
   review_micros: number;
 };
 
-export type ReviewDelegatedAccess = Record<string, unknown>;
+export type ReviewDelegatedAccess = {
+  target?: string | null;
+};
 
 export type ReviewEmailDeletion = Record<string, unknown>;
 
@@ -18056,6 +18148,12 @@ export type SetSharedFolder = {
   grants: Record<string, SharedFolderAccess>;
 };
 
+export type SetSkillFolders = {
+  target: SkillFolderRequest;
+  review: string;
+  install: boolean;
+};
+
 export type SetSpendingLimit = {
   workspace_id: string;
   revision: string;
@@ -18073,6 +18171,8 @@ export type SetTeamAdmin = {
   revision: string;
   /** Omit to withdraw the current delegation. */
   device_id?: string | null;
+  /** Exact devices and agent IDs. Omission retains the original two-person mode. */
+  targets?: Record<string, string[]> | null;
 };
 
 export type SetTeamIntegrationPolicy = {
@@ -18653,6 +18753,22 @@ export type SkillChat = {
 export type SkillFile = {
   path: string;
   text: string;
+};
+
+export type SkillFolderRequest = {
+  agent_id: string;
+  skill_id: string;
+};
+
+export type SkillFolders = {
+  version_id: string;
+  text: string;
+  sha256: string;
+  review: string;
+  receipt?: string | null;
+  created_at?: number | null;
+  intact: boolean;
+  enabled: boolean;
 };
 
 export type SkillLesson = {
@@ -20001,6 +20117,8 @@ export type TeamAdminReview = {
   revision: string;
   candidates: AdminCandidate[];
   current?: string | null;
+  targets: AdminTarget[];
+  current_targets?: AdminTarget[] | null;
 };
 
 export type TeamAgentChoice = {
@@ -21291,6 +21409,7 @@ export type View = {
 export type View2 = {
   target: DesktopPageTarget;
   render: boolean;
+  review_launcher?: string | null;
 };
 
 export type View3 = {
@@ -21338,6 +21457,9 @@ export type ViewResult = {
   title: string;
   scope: string;
   records_omitted: boolean;
+  ask_available: boolean;
+  audience?: DesktopAudience | null;
+  upgrade?: DesktopUpgrade | null;
   launcher?: string | null;
   html?: string | null;
 };
@@ -24742,6 +24864,12 @@ export interface Ops {
   "inbox.mail_attachments": { input: AttachmentMessage; output: MailAttachment[] };
   /** Find an unfinished email reply (read) */
   "inbox.mail_recovery": { input: MailEditor; output: MailRecovery };
+  /** Discard a reply from mailbox Drafts (delete) */
+  "inbox.mailbox_draft_discard": { input: MailboxDraftChange; output: MailboxDraftResult };
+  /** Review a reply in mailbox Drafts (fetch) */
+  "inbox.mailbox_draft_review": { input: MailboxDraftRequest; output: MailboxDraftReview };
+  /** Save a reply in mailbox Drafts (send) */
+  "inbox.mailbox_draft_save": { input: MailboxDraftChange; output: MailboxDraftResult };
   /** Mark an inbox conversation read (write) */
   "inbox.mark_read": { input: ThreadRef; output: Thread };
   /** Join two people into one (write) */
@@ -25808,6 +25936,8 @@ export interface Ops {
   "skills.cancel_teaching": { input: ById; output: Done };
   /** Export a skill as SKILL.md (read) */
   "skills.export": { input: ById; output: SkillMd };
+  /** Check local skill copies (read) */
+  "skills.folders": { input: SkillFolderRequest; output: SkillFolders };
   /** Look at a skill (read) */
   "skills.get": { input: ById; output: Skill };
   /** Find replies you can teach from (read) */
@@ -25830,6 +25960,8 @@ export interface Ops {
   "skills.rollback": { input: SkillRollback; output: Skill };
   /** Save a skill (write) */
   "skills.save": { input: SkillSave; output: Skill };
+  /** Manage local skill copies (admin) */
+  "skills.set_folders": { input: SetSkillFolders; output: SkillFolders };
   /** Change how this workspace learns (admin) */
   "skills.set_learning": { input: SetLearning; output: Workspace };
   /** Choose when to review chats for learning (admin) */

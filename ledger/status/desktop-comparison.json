@@ -329,9 +329,9 @@
       },
       {
         "id": "OB-messaging-020",
-        "status": "partial",
-        "file": "crates/agents/tests/session_preparation.rs",
-        "note": "Chats show context use and follow the server’s summary timing unless the workspace overrides it. Scripted sessions reuse an idle local summary once after restart, retaining corrections. Account or timing changes invalidate it. Tool exchanges are excluded. Background reuse inside Claude, Codex, Pi and OpenCode sessions remains unverified."
+        "status": "tested",
+        "file": "crates/agents/tests/runtime_replay.rs",
+        "note": "Chats report context use and follow the server or workspace threshold. Local Claude, Codex, Pi and OpenCode programs exercised idle preparation without a model call, restart and one-time reuse of a corrected order. Unconfirmed shortening retires the affected session. Live vendor behavior remains unverified."
       },
       {
         "id": "OB-messaging-021",
@@ -618,8 +618,8 @@
       {
         "id": "OB-providers-011",
         "status": "partial",
-        "file": "ui/tests/e2e/codex-copies.spec.ts",
-        "note": "Mac setup covers download progress, cancellation, interrupted updates and separate activation. When a named Codex account is busy, the owner sees why switching must wait and can retry after the work finishes. Scheduled checks are optional. Hourly updates across programs and live downloads remain unverified."
+        "file": "ui/tests/e2e/codex-update-consent.spec.ts",
+        "note": "Managed Codex on Mac has separate opt-ins for hourly checks and downloads. A newer copy waits for a reviewed switch. Local tests exercise progress, cancellation, restart, sign-in continuity and changed files. Other programs and live vendor downloads remain unverified."
       },
       {
         "id": "OB-providers-012",
@@ -948,8 +948,8 @@
       {
         "id": "OB-marketplace-004",
         "status": "partial",
-        "file": "crates/market/tests/catalogue/paired.rs",
-        "note": "App installation records companion skills, starts new skills as drafts and grants no tools. Tests cover a failed server insert, undo after restart and reinstalling a retained draft. Writing hashed skill folders and download receipts into both providers’ per-agent directories remains unverified."
+        "file": "crates/agents/tests/skill_folders.rs",
+        "note": "A reviewed skill can have a private copy per agent for Claude Code or Codex on Mac and Linux. Tests cover hashes, receipts, changed content, repair, disablement and removal. Reading still requires the existing skill grant. Automatic provider discovery and other hosts remain open."
       },
       {
         "id": "OB-marketplace-005",
@@ -1044,8 +1044,8 @@
       {
         "id": "OB-communications-008",
         "status": "partial",
-        "file": "ui/tests/e2e/inbox-mail-inspection.spec.ts",
-        "note": "Local checks cover mail setup, folders, threads, sender rules, signatures, templates, inline images, PDF and spreadsheet previews, attachment search, Cc and send confirmation. Unfinished replies survive sudden shutdown. Discard and explicit restore remove recovery copies. A refused email remains in the outbox while the next edit saves separately. IMAP Drafts sync and live delivery remain open."
+        "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
+        "note": "Local checks cover setup, folders, threads, templates, attachments and recovery. On compatible IMAP servers the owner can explicitly save, reopen, replace or discard a plain text reply. Uncertain results stop retries. Multiple drafts per thread, shared attachments and live interoperability remain open."
       },
       {
         "id": "OB-communications-009",
@@ -1182,8 +1182,8 @@
       {
         "id": "OB-remote-008",
         "status": "partial",
-        "file": "crates/engine/tests/teammates/team_agents.rs",
-        "note": "The owner can set roles, restrict per-agent access and delegate limited administration to one confirmed device in a two-person team. That device can lower shared levels for the other member. Changed access closes affected sessions. Transferring ownership and broader server administration remain open."
+        "file": "ui/tests/e2e/team-admin.spec.ts",
+        "note": "The owner can review the exact agents and devices a confirmed manager may change. Local checks cover larger teams, cancellation, stale changes and closing affected sessions. Managers can only reduce access. Changing the host owner and broader delegated administration remain open."
       },
       {
         "id": "OB-remote-009",
@@ -1603,13 +1603,13 @@
         "id": "OB-onboarding-001",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "Choose a language, this computer, a saved host, an invitation or guided setup. Review the plan or continue without one. The choice, Back and the intended document survive reload without sending anything. Provisioning a real remote computer is unverified."
+        "note": "Choose English or Hindi, this computer, a saved host, an invitation or guided setup. Return to the intended document or an existing account after reload. Installing an app and checking again leaves the owner in control of connecting. Provisioning a real remote computer is unverified."
       },
       {
         "id": "OB-onboarding-002",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "The picker distinguishes an existing plan, local model and keyless OpenCode choices. An interrupted Mac Codex download retains its progress. Connection tests and saving are separate. A hosted free service, animated guidance and downloads for every program remain unavailable."
+        "note": "The picker explains existing plans, local models and keyless OpenCode choices. An interrupted Mac Codex download keeps its progress. A keyboard recheck on a narrow screen finds an installed app without connecting. Hosted free access, animated guidance and downloads for every program remain unavailable."
       },
       {
         "id": "OB-onboarding-003",
@@ -3506,8 +3506,8 @@
         "area": "Apps",
         "name": "Ask separately for each new ability of an installed page",
         "status": "partial",
-        "file": "crates/dashboards/tests/desktop_page.rs",
-        "note": "Each launcher reports separate question and notification grants. A notification-only or view-only copy cannot ask a question. App Studio separately requires review of each new control on an updated interactive link. That link review does not establish native permission prompts on an installed page upgrade or notification delivery.",
+        "file": "ui/tests/e2e/desktop-launcher-upgrade.spec.ts",
+        "note": "A Mac launcher update has separate choices for asking questions and receiving notifications. An old review cannot apply changed access. Tests use a simulated desktop bridge, current engine data and keyboard navigation at narrow width. Native delivery on a physical device remains unverified.",
         "upstream": [
           "apps/desktop/src/main/page-apps/app/page-app-controller.ts",
           "apps/desktop/src/main/page-apps/app/frame-requests.ts"

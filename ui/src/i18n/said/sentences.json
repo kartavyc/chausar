@@ -633,6 +633,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "A mailbox draft change is unconfirmed. Check Drafts in your email app and the receipt in Activity.",
+      "crate": "connect"
+    },
+    {
       "text": "A manually entered chart cannot trigger alerts.",
       "crate": "dashboards"
     },
@@ -3685,6 +3689,10 @@
       "crate": "market"
     },
     {
+      "text": "Check local skill copies",
+      "crate": "agents"
+    },
+    {
       "text": "Check on-device transcription",
       "crate": "content"
     },
@@ -6643,6 +6651,10 @@
     {
       "text": "Discard a draft revision",
       "crate": "dashboards"
+    },
+    {
+      "text": "Discard a reply from mailbox Drafts",
+      "crate": "connect"
     },
     {
       "text": "Disconnect a company directory",
@@ -10873,6 +10885,10 @@
       "crate": "providers"
     },
     {
+      "text": "Manage local skill copies",
+      "crate": "agents"
+    },
+    {
       "text": "Manage provisioning settings on the host computer.",
       "crate": "kernel"
     },
@@ -12815,6 +12831,10 @@
     {
       "text": "Only the owner on this computer can manage or reply through Linq.",
       "crate": "connect"
+    },
+    {
+      "text": "Only the owner on this computer can manage skill copies.",
+      "crate": "agents"
     },
     {
       "text": "Only the owner on this computer can manage supervised sites.",
@@ -15653,6 +15673,10 @@
       "crate": "content"
     },
     {
+      "text": "Review a reply in mailbox Drafts",
+      "crate": "connect"
+    },
+    {
       "text": "Review a retry with published settings",
       "crate": "workflows"
     },
@@ -16379,6 +16403,10 @@
     {
       "text": "Save a project version",
       "crate": "agents"
+    },
+    {
+      "text": "Save a reply in mailbox Drafts",
+      "crate": "connect"
     },
     {
       "text": "Save a report page",
@@ -21921,6 +21949,10 @@
       "crate": "connect"
     },
     {
+      "text": "The mailbox or draft changed. Check Drafts in your email app.",
+      "crate": "connect"
+    },
+    {
       "text": "The mailbox the messages went through keeps its own copies; it is the client's.",
       "crate": "market"
     },
@@ -23058,6 +23090,10 @@
     },
     {
       "text": "The skill changed or has a pending suggestion. Review it before adding this correction.",
+      "crate": "agents"
+    },
+    {
+      "text": "The skill copies are incomplete. Check them and choose Repair copies.",
       "crate": "agents"
     },
     {
@@ -25541,6 +25577,10 @@
       "crate": "server"
     },
     {
+      "text": "This server did not identify one Drafts folder with safe draft updates. Use your email app.",
+      "crate": "connect"
+    },
+    {
       "text": "This server did not identify the mail folder safely.",
       "crate": "connect"
     },
@@ -25606,6 +25646,10 @@
     },
     {
       "text": "This skill changed after the request. Ask again with the current version.",
+      "crate": "agents"
+    },
+    {
+      "text": "This skill or its access changed. Review it again.",
       "crate": "agents"
     },
     {
@@ -26631,6 +26675,10 @@
     {
       "text": "Use a short lesson name and plain instructions without templates.",
       "crate": "agents"
+    },
+    {
+      "text": "Use a short plain text reply with up to 50 visible addresses.",
+      "crate": "connect"
     },
     {
       "text": "Use a short purpose and a folder in this workspace.",

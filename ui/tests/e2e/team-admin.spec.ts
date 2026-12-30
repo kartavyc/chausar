@@ -72,6 +72,7 @@ test("review and cancel a manager's exact devices before allowing a single agent
     const additional = await joinReader(fresh, team, extra, "peer");
     const readOnly = await joinReader(fresh, team, viewer, "viewer");
     await fresh.open(page, "/settings/team-admin", ws);
+    await page.getByRole("button", { name: "Look around first" }).click();
     const review = page.getByRole("button", { name: "Review admin access" });
     const dialog = page.getByRole("dialog");
     const select = async () => {

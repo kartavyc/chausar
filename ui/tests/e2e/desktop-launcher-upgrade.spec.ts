@@ -104,6 +104,7 @@ test("review an installed page by keyboard and refuse a stale choice at a narrow
     { url: app.url, token: app.token },
   );
   await app.open(page, "/dashboards/" + first.id + "?page=orders", workspace);
+  await page.getByRole("button", { name: "Look around first" }).click();
   await page.getByRole("button", { name: "Desktop page launchers" }).click();
   const review = page.getByRole("button", { name: "Review update" });
   await review.press("Enter");
