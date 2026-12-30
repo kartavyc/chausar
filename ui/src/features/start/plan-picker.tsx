@@ -24,13 +24,17 @@ export function usePlanPicker(
   resume: boolean,
   openCode: Provider | undefined,
   managed?: CodexProgram | null,
+  localDesktop = false,
 ) {
   const title = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const storage = key && key + ".plan";
   const [choice, set] = useState(() => {
     try {
-      return storage && sessionStorage.getItem(storage);
+      if (!storage) return null;
+      // A new desktop window has no session storage after quitting the app.
+      // Remember only the built-in plan page for this local workspace.
+      return sessionStorage.getItem(storage) ?? (localDesktop ? localStorage.getItem(storage) : null);
     } catch {
       return null;
     }
@@ -59,11 +63,14 @@ export function usePlanPicker(
   const without = (showPlans && choice === "without") || checkingModels;
   const choose = (id?: string) => {
     moved.current = true;
-    set(id);
+    set(id ?? null);
     if (!storage) return;
     try {
-      if (id) sessionStorage.setItem(storage, id);
-      else sessionStorage.removeItem(storage);
+      const page = id === "without" || id === "opencode" || plans.some((p) => p.id === id) ? id : undefined;
+      for (const target of localDesktop ? [sessionStorage, localStorage] : [sessionStorage]) {
+        if (page) target.setItem(storage, page);
+        else target.removeItem(storage);
+      }
     } catch {
       // Browsers can block storage. Back still works in this window.
     }
@@ -120,9 +127,9 @@ export function PlanPicker({
   };
   const option = (p: Provider) => ({ id: p.id, name: planName(p), hint: planHint(p, managed) });
   const items = [
-    ...(openCode ? [noPlan] : []),
+    ...(openCode || local ? [noPlan] : []),
     ...available.map(option),
-    ...(!openCode ? [noPlan] : []),
+    ...(!openCode && !local ? [noPlan] : []),
     ...install.map(option),
   ];
   return (

@@ -80,6 +80,7 @@ export function Choices({
     !!welcome?.resume,
     openCode,
     managed.available ? managed.query.data : undefined,
+    welcome?.remote === false,
   );
   const [offer] = useState(() => {
     if (!welcome || welcome.review) return;
@@ -474,7 +475,12 @@ export function Choices({
       {showLocal && showingOpenCode && welcome.local?.(false)}
       {localFirst && !picker.without && planPicker}
       {firstSetup && mayConnect && !error && !busy && !looking && !welcome?.review && (
-        <FinishChoice list={list} refreshing={query.isFetching} primary={!!welcome && !featured} />
+        <FinishChoice
+          desktop={!!welcome && !welcome.remote}
+          list={list}
+          refreshing={query.isFetching}
+          primary={!!welcome && !featured}
+        />
       )}
       {saved.length > 0 && (
         <Section className="mb-0!" title={t("Saved connections")}>

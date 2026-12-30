@@ -1,4 +1,16 @@
 export const hi = {
+  "You can write a draft without AI. To get an answer, choose an AI on Home, then review and send your request.":
+    "बिना AI के भी मसौदा लिख सकते हैं। जवाब पाने के लिए होम पर AI चुनें, फिर अपना अनुरोध पढ़कर भेजें।",
+  "Open a sample request on Home": "होम पर एक नमूना अनुरोध खोलें",
+  "A customer wants 50 printed bags by Friday. Draft a short reply asking for the size, design and delivery PIN code. Don’t promise a price or date. Don’t send anything.":
+    "एक ग्राहक को शुक्रवार तक छपाई वाले 50 बैग चाहिए। छोटा सा जवाब लिखें जिसमें बैग का साइज़, डिज़ाइन और डिलीवरी के लिए पिन कोड पूछें। दाम या तारीख का वादा न करें। कुछ भी न भेजें।",
+  "Continue with {name}": "{name} के साथ आगे बढ़ें",
+  "This account answered before. Using {model} may cost money.":
+    "इस खाते से पहले जवाब मिला था। {model} इस्तेमाल करने पर शुल्क लग सकता है।",
+  "The model answered, but we couldn’t confirm it as your usual AI.":
+    "मॉडल से जवाब मिला, पर यह पक्का नहीं हुआ कि यही आपका डिफ़ॉल्ट AI है।",
+  "Setup was interrupted. Check what was saved before testing again. The first test may have cost money.":
+    "सेटअप बीच में रुक गया था। दोबारा जाँचने से पहले देख लें कि क्या सहेजा गया है। पहली जाँच का शुल्क लग सकता है।",
   "Setup steps for {name}": "{name} सेट अप करने के चरण",
   "Update app": "ऐप अपडेट करें",
   Models: "मॉडल",

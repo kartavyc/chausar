@@ -3,7 +3,10 @@ import { type ReactNode, useRef, useState } from "react";
 import { useCurrentServer, useEngine, useHas, useStatus } from "@/engine";
 import { isOwnComputer } from "@/engine/servers";
 import { ComputerPicker } from "@/features/agents/computer-picker";
+import { works } from "@/features/ai/ask";
 import { useProviders } from "@/features/ai/use-providers";
+import { useOfferDraft } from "@/features/chat/draft-offer";
+import { usePlace } from "@/shell/router";
 import { UsageChoice } from "@/features/privacy/controls";
 import { SpecialistPicker } from "@/features/specialists/picker";
 import { t } from "@/i18n";
@@ -38,11 +41,11 @@ export function DesktopWelcome({
   start,
   ready,
 }: {
+  ready: () => void;
   header: ReactNode;
   protections: ReactNode;
   accounts: ReactNode;
   start: Start;
-  ready: () => void;
 }) {
   const server = useCurrentServer();
   const { url, login } = server;
@@ -127,7 +130,12 @@ export function DesktopWelcome({
             </div>
           ) : null}
           <div hidden={computers}>
-            <Connections start={start} accounts={accounts} ready={ready} remote={!local} />
+            <Connections
+              start={start}
+              accounts={accounts}
+              remote={!local}
+              ready={local ? undefined : ready}
+            />
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-4">
             {online && (
@@ -135,12 +143,17 @@ export function DesktopWelcome({
                 {t("Look around first")}
               </Button>
             )}
+            {online && local && !computers && <CustomerDraft start={start} />}
             <Example onChoose={() => changeView(false)} />
           </div>
           <p className="mt-1 text-sm text-fg2">
-            {online
-              ? t("Explore without charges. You can connect AI later in AI settings.")
-              : t("No account or AI charges")}
+            {!online
+              ? t("No account or AI charges")
+              : local
+                ? t(
+                    "You can write a draft without AI. To get an answer, choose an AI on Home, then review and send your request.",
+                  )
+                : t("Explore without charges. You can connect AI later in AI settings.")}
           </p>
         </div>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-1">
@@ -168,16 +181,56 @@ export function DesktopWelcome({
   );
 }
 
+// Only offer to go to Home when setup isn't covering a particular document
+// or request. The normal draft offer preserves existing text and attachments.
+function CustomerDraft({ start }: { start: Start }) {
+  const { path, query } = usePlace();
+  const offer = useOfferDraft("home");
+  const canSend = useHas("messages.send");
+  const maySend = useMay("messages.send");
+  const providers = useProviders();
+  // Home can draft offline. With an answered account it enables sending, so
+  // let the owner finish resolving any default or access problem here first.
+  if (
+    !canSend ||
+    !maySend ||
+    (path !== "/" && path !== "/start") ||
+    query?.size ||
+    !providers.query.data ||
+    providers.query.error ||
+    providers.query.isFetching ||
+    providers.list.some(works)
+  )
+    return null;
+  return (
+    <Button
+      size="sm"
+      kind="ghost"
+      className="h-auto! min-h-8 max-w-full py-1 whitespace-normal!"
+      onClick={() => {
+        offer(
+          t(
+            "A customer wants 50 printed bags by Friday. Draft a short reply asking for the size, design and delivery PIN code. Don’t promise a price or date. Don’t send anything.",
+          ),
+        );
+        start();
+      }}
+    >
+      {t("Open a sample request on Home")}
+    </Button>
+  );
+}
+
 function Connections({
   start,
   accounts,
-  ready,
   remote,
+  ready,
 }: {
   start: Start;
   accounts: ReactNode;
-  ready: () => void;
   remote: boolean;
+  ready?: () => void;
 }) {
   const online = useStatus().state === "online";
   const engine = useEngine();
@@ -216,7 +269,6 @@ function Connections({
                 <LocalModelOffer
                   desktop
                   primary={primary}
-                  onReady={ready}
                   onReview={() => start("/settings/ai?show=default-ai")}
                 />
               )

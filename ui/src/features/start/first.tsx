@@ -12,8 +12,8 @@ import { Choices } from "./choices";
 import { LocalModelOffer, useLocalSetupAvailable } from "./local-model";
 import { useLocalSetup } from "./local-review";
 import { useChoosingAcpModel } from "./opencode";
-import { hasRoute } from "./route";
-import { useCurrentServer, useHas, useOp, useStatus, useWorkspace } from "@/engine";
+import { hasRoute, useSavedChoice } from "./route";
+import { useCurrentServer, useHas, useStatus, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Logo, Segmented, prefs, useStore } from "@/kit";
 import { go, usePlace } from "@/shell/router";
@@ -42,7 +42,7 @@ function useSetupDecision(): boolean | undefined {
   const asking = useAsking();
   // Providers are shared by workspaces on one server. Older builds saved the
   // workspace ID when someone chose to explore before connecting an AI.
-  const { url } = useCurrentServer();
+  const { url, login } = useCurrentServer();
   const ws = useWorkspace().id;
   const { path } = usePlace();
   const visited = useStore(prefs, (p) => p.lookedAround);
@@ -60,8 +60,11 @@ function useSetupDecision(): boolean | undefined {
   // A single connection is implicitly the default. For a program with a catalogue
   // that isn't proof the tested model was saved before the app closed.
   const hasChoices = useHas("providers.choices");
-  const verify = !!usual && hasChoices && may && !started;
-  const choice = useOp("providers.choices", {}, { enabled: verify });
+  const host = globalThis.window?.__CHAUSAR__;
+  const desktop = host?.platform === "desktop" && host.url === url && !login;
+  const standalone = path === "/start" && desktop;
+  const verify = !!usual && hasChoices && may && (!started || standalone);
+  const choice = useSavedChoice(usual, verify, desktop);
   const answered =
     !!usual &&
     !query.isFetching &&
@@ -72,17 +75,23 @@ function useSetupDecision(): boolean | undefined {
   useEffect(() => {
     // Upgrade the old workspace marker before a workspace switch can strand
     // the owner in setup. This is a navigation preference, never a grant.
-    if (role === undefined || !may || !has || visited.includes(url)) return;
+    if (role === undefined || !may || !has) return;
+    // A saved default can become usable on reload, after granting access or
+    // while another window is open. None of those paths fires a row callback.
+    if (standalone && !choosing && !query.error && answered) go("/", { replace: true });
+    if (visited.includes(url)) return;
     if (!started && (choosing || query.error || !query.data || !answered)) return;
     prefs.set((p) => (p.lookedAround.includes(url) ? p : { ...p, lookedAround: [...p.lookedAround, url] }));
-  }, [role, may, has, started, choosing, query.error, query.data, answered, url, visited]);
+  }, [role, may, has, started, choosing, query.error, query.data, answered, url, visited, standalone]);
   if (role === undefined) return undefined;
   if (!may) return false;
-  if (!has || started) return false;
+  if (!has || (started && !standalone)) return false;
   // The provider list can already show a reply while the usual model is being confirmed.
   if (choosing) return true;
   if (query.error) return true;
-  if (!query.data || (verify && choice.isPending)) return undefined;
+  if (!query.data) return undefined;
+  if (verify && choice.isPending) return desktop ? true : undefined;
+  if (standalone) return true;
   // A returning owner may have working accounts but no usable default.
   // Let them open a specific screen to review costs or repair the choice.
   // Home still requires an answer from the default. Never select a substitute.

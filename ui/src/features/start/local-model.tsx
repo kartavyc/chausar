@@ -9,10 +9,12 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, ErrorNote, Field, Input, toast } from "@/kit";
 import { useMay } from "@/shell/role";
+import { useProviders } from "@/features/ai/use-providers";
+import { FinishChoice } from "./finish-choice";
 import { listedModel } from "./opencode";
 import { beginLocalTest, finishLocalTest, useLocalSetup } from "./local-review";
 
-type Next = { desktop?: boolean; primary?: boolean; onReady: () => void; onReview: () => void };
+type Next = { desktop?: boolean; primary?: boolean; onReady?: () => void; onReview: () => void };
 
 export function useLocalSetupAvailable() {
   const discover = useLocalServerDiscovery();
@@ -109,7 +111,7 @@ function LocalModelForm({
       }
       if (finishLocalTest(scope, attemptId) && mounted.current) {
         toast(t("{name} is your usual model", { name: model }));
-        onReady();
+        onReady?.();
       }
     } catch (error) {
       const code = asError(error).code;
@@ -122,6 +124,16 @@ function LocalModelForm({
       inFlight.current = false;
     }
   };
+
+  if (desktop && review) {
+    return (
+      <ReviewConnection
+        answered={attempt.outcome === "usual"}
+        onReview={onReview}
+        resume={() => finishLocalTest(scope, attempt.id)}
+      />
+    );
+  }
 
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-2">
@@ -275,6 +287,38 @@ function LocalModelForm({
           </Button>
         </div>
       )}
+    </section>
+  );
+}
+
+// After a restart the result of the original request may be unknown.
+// Only read the current choice. Never infer which model answered from the
+// order of the list, and never replay a test or restore consent.
+function ReviewConnection({
+  answered,
+  onReview,
+  resume,
+}: {
+  answered: boolean;
+  onReview: () => void;
+  resume: () => void;
+}) {
+  const { list, query } = useProviders();
+  return (
+    <section className="space-y-2 text-sm text-fg2">
+      <p role="status">
+        {answered
+          ? t("The model answered, but we couldn’t confirm it as your usual AI.")
+          : t(
+              "Setup was interrupted. Check what was saved before testing again. The first test may have cost money.",
+            )}
+      </p>
+      {query.error ? (
+        <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
+      ) : (
+        <FinishChoice list={list} refreshing={query.isFetching} primary desktop resume={resume} />
+      )}
+      <Button onClick={onReview}>{t("Review AI settings")}</Button>
     </section>
   );
 }
