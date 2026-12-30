@@ -6,10 +6,11 @@ export const hi = {
   "No approved account has a current reading with room left. Choose an AI in the chat to continue.":
     "मंज़ूर किए गए किसी भी खाते की ताज़ा जानकारी में सीमा बची नहीं दिख रही है। आगे बढ़ने के लिए चैट में AI चुनें।",
   "First account for new chats": "नई चैट के लिए पहला खाता",
-  "For new one-to-one chats you start, use the approved account with the most allowance left. The chat keeps that account. You can still choose an AI in the chat.":
-    "आप जब इस एजेंट के साथ नई चैट शुरू करते हैं, तो मंज़ूर किए गए खातों में से वह खाता चुना जाता है जिसकी सबसे ज़्यादा सीमा बची हो। चैट उसी खाते पर रहती है। आप चैट में खुद भी AI चुन सकते हैं।",
-  "Chausar skips empty limits and readings a minute old or missing. Ties follow the order below. If none qualify, refresh limits in AI settings or choose an AI yourself.":
-    "चौसर उन खातों को छोड़ देता है जिनकी सीमा पूरी हो गई हो या जिनकी जानकारी न मिली हो या एक मिनट पुरानी हो। बराबरी होने पर नीचे का क्रम लागू होता है। कोई खाता न मिले तो AI सेटिंग में सीमाएँ दोबारा जाँचें या खुद AI चुनें।",
+  "How Chausar chooses": "चौसर खाता कैसे चुनता है",
+  "When this is on, each new direct chat starts with the approved account that has the most left. The chat stays on that account unless you switch.":
+    "इसे चालू करने पर हर नई निजी चैट उस मंज़ूर किए गए खाते से शुरू होगी जिसकी सबसे ज़्यादा सीमा बची है। जब तक आप खाता नहीं बदलेंगे, चैट उसी खाते पर रहेगी।",
+  "Chausar skips empty limits and readings a minute old or missing. Ties follow the order shown. If none qualify, refresh limits in AI settings or choose an AI yourself.":
+    "चौसर उन खातों को छोड़ देता है जिनकी सीमा पूरी हो गई हो या जिनकी जानकारी न मिली हो या एक मिनट पुरानी हो। बराबरी होने पर दिखाया गया क्रम लागू होता है। कोई खाता न मिले तो AI सेटिंग में सीमाएँ दोबारा जाँचें या खुद AI चुनें।",
   "Automatic choice is paused. Use the usual AI, allow switching and check access to at least two matching accounts.":
     "अपने आप खाता चुनना रुका हुआ है। सामान्य AI चुनें, खाता बदलने की अनुमति दें और कम से कम दो मिलते-जुलते खातों की पहुँच जाँचें।",
   "The usual account changed. Review the accounts again.": "सामान्य खाता बदल गया है। खातों को फिर से जाँचें।",

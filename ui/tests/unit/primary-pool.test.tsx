@@ -117,3 +117,13 @@ it("invalidates a changed review and lets the owner switch off after revocation 
     reviewed: [],
   });
 });
+
+it("reopens a review with only previously approved accounts selected", async () => {
+  pool = { ...pool, enabled: true, logins: pool.logins.map((login, i) => ({ ...login, approved: i === 0 })) };
+  await render();
+  await click("Review accounts");
+  expect(button("Allow Shop to receive new chats")!.getAttribute("aria-checked")).toBe("true");
+  expect(button("Allow Studio to receive new chats")!.getAttribute("aria-checked")).toBe("false");
+  expect(disabled()).toBe(true);
+  expect(save).not.toHaveBeenCalled();
+});

@@ -36,19 +36,24 @@ function Accounts({ id }: { id: string }) {
   return (
     <Section title={t("First account for new chats")}>
       <div className="space-y-3 text-sm">
-        {(!pool.enabled || (pool.available && usual?.approved)) && (
-          <p className="font-medium">
-            {pool.enabled ? t("Automatic choice is on") : t("Automatic choice is off")}
-          </p>
-        )}
-        <p className="text-fg2">
-          {t(
-            "For new one-to-one chats you start, use the approved account with the most allowance left. The chat keeps that account. You can still choose an AI in the chat.",
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {(!pool.enabled || (pool.available && usual?.approved)) && (
+            <span className="inline-flex items-center gap-2 font-medium">
+              <span aria-hidden className={`size-2 rounded-full ${pool.enabled ? "bg-accent" : "bg-mute"}`} />
+              {pool.enabled ? t("Automatic choice is on") : t("Automatic choice is off")}
+            </span>
           )}
-        </p>
+          {usual && (
+            <bdi className="text-xs text-fg2 wrap-anywhere">
+              {[usual.choice.model, usual.choice.effort && t(effortWords[usual.choice.effort])]
+                .filter(Boolean)
+                .join(" · ")}
+            </bdi>
+          )}
+        </div>
         <p className="text-fg2">
           {t(
-            "Chausar skips empty limits and readings a minute old or missing. Ties follow the order below. If none qualify, refresh limits in AI settings or choose an AI yourself.",
+            "When this is on, each new direct chat starts with the approved account that has the most left. The chat stays on that account unless you switch.",
           )}
         </p>
         {(!pool.available || !usual) && (
@@ -71,47 +76,64 @@ function Accounts({ id }: { id: string }) {
               )}
             </p>
           )}
-        {usual && (
-          <p className="font-medium wrap-anywhere">
-            {[usual.choice.model, usual.choice.effort && t(effortWords[usual.choice.effort])]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+        {pool.logins.length > 0 && (
+          <ul className="divide-y divide-line rounded-lg border border-line">
+            {pool.logins.map((p) => (
+              <li
+                key={p.revision}
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2.5"
+              >
+                <div className="min-w-0 flex-auto wrap-anywhere">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {edit ? (
+                      <Checkbox
+                        label={t("Allow {name} to receive new chats", { name: p.name })}
+                        checked={selected.includes(p)}
+                        disabled={busy || stale}
+                        onChange={(yes) =>
+                          setEdit({
+                            ...edit,
+                            selected: yes
+                              ? [...edit.selected, p.revision]
+                              : edit.selected.filter((r) => r !== p.revision),
+                          })
+                        }
+                      />
+                    ) : (
+                      <bdi className="font-medium">{p.name}</bdi>
+                    )}
+                    {p === usual && <span className="text-xs text-fg2">{t("Usual account")}</span>}
+                    {p.approved && !edit && <span className="text-xs text-accent-text">{t("Approved")}</span>}
+                  </div>
+                  {p.account && <bdi className="block text-xs text-fg2">{p.account}</bdi>}
+                </div>
+                <div className="max-w-full text-xs text-fg2 tabular-nums">
+                  {p.remaining == null ? (
+                    t("No current reading")
+                  ) : (
+                    <>
+                      {t("{left}% left at last check", { left: p.remaining / 100 })}
+                      <div aria-hidden className="mt-1 h-1 overflow-hidden rounded-full bg-hover">
+                        <div
+                          className="h-full rounded-full bg-accent"
+                          style={{ width: `${p.remaining / 100}%` }}
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
-        <ul className="space-y-2">
-          {pool.logins.map((p) => (
-            <li key={p.revision} className="wrap-anywhere">
-              {edit ? (
-                <Checkbox
-                  label={t("Allow {name} to receive new chats", { name: p.name })}
-                  checked={selected.includes(p)}
-                  disabled={busy || stale}
-                  onChange={(yes) =>
-                    setEdit({
-                      ...edit,
-                      selected: yes
-                        ? [...edit.selected, p.revision]
-                        : edit.selected.filter((r) => r !== p.revision),
-                    })
-                  }
-                />
-              ) : (
-                <span>{[p.name, p.approved && t("Approved")].filter(Boolean).join(" · ")}</span>
-              )}
-              <div className="text-xs text-fg2">
-                {[
-                  p.account,
-                  p === usual && t("Usual account"),
-                  p.remaining == null
-                    ? t("No current reading")
-                    : t("{left}% left at last check", { left: p.remaining / 100 }),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <details className="text-xs text-fg2">
+          <summary className="cursor-pointer font-medium">{t("How Chausar chooses")}</summary>
+          <p className="mt-1">
+            {t(
+              "Chausar skips empty limits and readings a minute old or missing. Ties follow the order shown. If none qualify, refresh limits in AI settings or choose an AI yourself.",
+            )}
+          </p>
+        </details>
         {edit && (
           <p>
             {t(
@@ -150,7 +172,12 @@ function Accounts({ id }: { id: string }) {
                 <Button
                   size="sm"
                   disabled={busy}
-                  onClick={() => setEdit({ revision: pool.revision, selected: [] })}
+                  onClick={() =>
+                    setEdit({
+                      revision: pool.revision,
+                      selected: pool.logins.filter((p) => p.approved).map((p) => p.revision),
+                    })
+                  }
                 >
                   {t("Review accounts")}
                 </Button>
