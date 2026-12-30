@@ -53,6 +53,33 @@ export function reviewText(row: Shown, tool?: string) {
   // and separate, even for a recognized workspace type.
   if (tool === "workspaces.create" && label === "Kind") return kindWord(tool, text);
   if (row.written) return text;
+  // The command, file names and any reasons supplied by the agent stay literal.
+  if (tool === "terminals.run") {
+    if (
+      label === "Runs" &&
+      [
+        "Confined to this workspace's folders and a private temporary folder",
+        "Confined to this workspace's folders and a private temporary folder, with the access below",
+        "Not confined: this computer cannot confine commands, so it could reach anything you can",
+        "As you: it can reach everything you can",
+      ].includes(text)
+    )
+      return t(text);
+    if (label === "Reach" && text === "Nothing beyond this workspace's folders; no network") return t(text);
+    if (label === "Files it names" && text === "No file the command line names could be found.")
+      return t(text);
+    if (label === "Folder contents") {
+      const count =
+        /^(\d+) files, (\d+) bytes in the folder this runs in\. If any file there differs when it starts, nothing starts\.$/.exec(
+          text,
+        );
+      if (count)
+        return t(
+          "{files} files, {bytes} bytes in the folder this runs in. If any file there differs when it starts, nothing starts.",
+          { files: count[1]!, bytes: count[2]! },
+        );
+    }
+  }
   if (browserReview(tool)) {
     if (label === "Before the press" || label === "Where" || (label === "Form fields" && text === "None."))
       return said(text);

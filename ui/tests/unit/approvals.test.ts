@@ -207,6 +207,12 @@ describe("limited permission for ordinary workspace drafts", () => {
 });
 
 describe("one-time approval choices", () => {
+  it("offers no standing permission for a command, even if a place is named", () => {
+    expect(
+      alwaysFor({ tool: "terminals.run", effect: "act" }, { place: "sales", object_id: "one" }, null),
+    ).toEqual({ tool: false });
+  });
+
   it("uses the engine's exact-review operations even when a recipient is known", () => {
     for (const tool of [
       "objects.customer_edit",

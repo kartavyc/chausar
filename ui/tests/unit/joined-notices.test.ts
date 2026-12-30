@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { NoticeLine } from "@/contracts";
-import { joinedClick, joinedDestination, joinedSnapshot } from "@/features/home/joined-notice-access";
+import {
+  browserTakeovers,
+  joinedClick,
+  joinedDestination,
+  joinedSnapshot,
+} from "@/features/home/joined-notice-access";
 
 const line: NoticeLine = {
   key: "agent_done",
@@ -181,12 +186,16 @@ it("only offers a current owner takeover in its exact chat, respecting agent and
   const f = fixture();
   f.state.hostOwner = true;
   let level = "needs_you";
+  let paired = false;
   let paused: number | null = null;
   let request = "handoff_1";
   let tabState = "asked";
   const answer = f.call.getMockImplementation()!;
   f.call.mockImplementation(async (op, input, options) => {
     switch (op) {
+      case "people.me":
+        if (paired) return { role: "owner" };
+        return answer(op, input, options);
       case "browser.tabs":
         return [
           {
@@ -224,6 +233,30 @@ it("only offers a current owner takeover in its exact chat, respecting agent and
   expect(JSON.stringify(snapshot)).not.toMatch(/private|agent_1|tab_1|channel_1|handoff_1|space_1/);
   const click = { scope: snapshot!.scope, id: snapshot!.entries[0]!.id };
   expect(await joinedDestination(read(), click)).toBe("/chat/channel_1");
+  paired = true;
+  f.state.hostOwner = false;
+  const phone = () => browserTakeovers(f.read().engine, { workspace: "space_1", signal: f.read().signal });
+  const pairedSnapshot = await joinedSnapshot(f.read());
+  expect(pairedSnapshot?.entries.map((x) => x.kind)).toEqual(["takeover", "agent_done"]);
+  const receipt = { scope: pairedSnapshot!.scope, id: pairedSnapshot!.entries[0]!.id };
+  expect(await joinedDestination(f.read(), receipt)).toBe("/chat/channel_1");
+  expect(await joinedDestination(f.read(), click)).toBeUndefined();
+  const other = f.read();
+  const changed = { ...other.engine, link: { ...other.engine.link, token: "other-local-fixture" } };
+  expect(await joinedDestination({ ...other, engine: changed }, receipt)).toBeUndefined();
+  expect(JSON.stringify(pairedSnapshot)).not.toMatch(/private|agent_1|tab_1|channel_1|handoff_1|space_1/i);
+  expect(await phone()).toMatchObject([{ kind: "takeover", path: "/chat/channel_1", title: "", body: "" }]);
+  paused = 0;
+  expect(await phone()).toEqual([]);
+  paused = null;
+  request = "replacement";
+  expect(await phone()).toEqual([]);
+  expect(await joinedDestination(f.read(), receipt)).toBeUndefined();
+  request = "handoff_1";
+  paired = false;
+  expect(await phone()).toEqual([]);
+  expect(await joinedDestination(f.read(), receipt)).toBeUndefined();
+  f.state.hostOwner = true;
   level = "nothing";
   expect((await joinedSnapshot(read()))?.entries).toEqual([]);
   expect(await joinedDestination(read(), click)).toBeUndefined();

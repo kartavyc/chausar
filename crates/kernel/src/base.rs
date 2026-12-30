@@ -749,14 +749,14 @@ pub(crate) fn register(s: &mut Setup) {
         Op::read("approvals.list", "List requests waiting for the owner"),
         |c: Ctx, i: ApprovalsList| async move {
             let ws = if i.all_workspaces && !bound(&c) { None } else { Some(c.workspace()?.to_string()) };
-            let rows = c.read(|db| approval::list(db, ws.as_deref(), i.state))?;
+            let rows = c.read(|db| approval::list_at(db, ws.as_deref(), i.state, Some(c.k.now())))?;
             Ok(rows.into_iter().map(|a| actions::request(&c, a)).collect::<Vec<_>>())
         },
     );
     o.add(Op::read("approvals.get", "Look at one request"), |c: Ctx, i: ById| async move {
         let a = c.read(|db| approval::get(db, &i.id))?;
         here(&c, Some(&a.workspace_id), "request", &i.id)?;
-        Ok(actions::request(&c, a))
+        Ok(actions::request(&c, approval::at_deadline(a, c.k.now())))
     });
     o.add(
         Op::write("approvals.watch", "Keep a request open while reviewing it").ui_only().owner_only(),

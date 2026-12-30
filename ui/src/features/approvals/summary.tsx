@@ -4,6 +4,7 @@ import type { Approval, Effect, Receipt } from "@/contracts";
 import { useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { type StateWords, Status, Time, money } from "@/kit";
+import { clock, date } from "@/kit/format";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
 import { changedAfterYes } from "./again";
@@ -31,6 +32,7 @@ type Standing = StateWords[string];
 export function standing(a: Approval, receipt: Receipt | undefined): Standing {
   const decision = ownPermissionStanding(a);
   if (decision) return decision;
+  if (a.state === "done" && a.tool === "terminals.run") return ["quiet", "Command started"];
   if (a.state === "done" && aboutSideWork(a.tool)) return ["done", "Side work accepted"];
   if (aboutProfile(a.tool) && a.state === "done")
     return [
@@ -116,7 +118,10 @@ export function Summary({
 }) {
   const workspace = useWorkspace().id;
   const [tone, words, icon] = standing(a, receipt);
+  const can = useCan();
+  const terminal = a.tool === "terminals.run" && a.state === "done" && asRecord(a.result).id;
   const pending = a.state === "pending";
+  const deadline = new Date(a.expires_at);
   const { amount } = a.facts;
   const price = amount && money(amount, { exact: true }) + " " + amount.currency;
   return (
@@ -141,7 +146,16 @@ export function Summary({
           <>
             <Status tone="needs" icon={Clock} className="whitespace-normal!">
               <span>
-                {t("Expires")} <Time at={a.expires_at} />
+                {Number.isFinite(deadline.getTime()) ? (
+                  <>
+                    {t("Expires")}{" "}
+                    <time dateTime={deadline.toISOString()}>
+                      {date(a.expires_at)}, {clock(a.expires_at)}
+                    </time>
+                  </>
+                ) : (
+                  t("Your answer is needed")
+                )}
               </span>
             </Status>
             {requester && (
@@ -164,6 +178,16 @@ export function Summary({
               {t(words)}
             </Status>
             <Time at={a.updated_at} />
+            {typeof terminal === "string" &&
+              /^term_[a-zA-Z0-9_-]+$/.test(terminal) &&
+              a.workspace_id === workspace &&
+              ["files.list", "files.preview", "files.write", "terminals.list", "terminals.get"].every(
+                can,
+              ) && (
+                <Link className="text-link hover:underline" to={"/files?terminal=" + terminal}>
+                  {t("Check command output")}
+                </Link>
+              )}
             {history}
           </>
         )}

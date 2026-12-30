@@ -150,8 +150,41 @@ pub fn list(
     ws: Option<&str>,
     state: Option<ApprovalState>,
 ) -> Result<Vec<Approval>> {
-    let mut q = c.prepare_cached("SELECT * FROM approvals WHERE (?1 IS NULL OR workspace_id=?1) AND (?2 IS NULL OR state=?2) ORDER BY created_at DESC LIMIT 500")?;
-    Ok(q.query_map(params![ws, state.map(ApprovalState::as_str)], load)?.collect::<rusqlite::Result<_>>()?)
+    list_at(c, ws, state, None)
+}
+
+// The worker may still be asleep when a screen reconnects or a notice is clicked.
+// Project the deadline on reads without advancing the machine or waking the run.
+// Internal callers without a clock still see the stored state.
+pub(crate) fn at_deadline(mut a: Approval, now: Ms) -> Approval {
+    if a.state == ApprovalState::Pending && a.expires_at <= now {
+        a.state = ApprovalState::Expired;
+        a.updated_at = a.expires_at;
+    }
+    a
+}
+
+pub(crate) fn list_at(
+    c: &rusqlite::Connection,
+    ws: Option<&str>,
+    state: Option<ApprovalState>,
+    now: Option<Ms>,
+) -> Result<Vec<Approval>> {
+    // Filter before the limit so a backlog of late timers cannot hide a live request.
+    let mut q = c.prepare_cached(
+        "SELECT * FROM approvals WHERE (?1 IS NULL OR workspace_id=?1)
+         AND (?2 IS NULL OR ?2=CASE WHEN state='pending' AND expires_at<=?3 THEN 'expired' ELSE state END)
+         ORDER BY created_at DESC LIMIT 500",
+    )?;
+    let rows = q.query_map(params![ws, state.map(ApprovalState::as_str), now], load)?;
+    Ok(rows
+        .map(|row| {
+            row.map(|a| match now {
+                Some(now) => at_deadline(a, now),
+                None => a,
+            })
+        })
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) struct Ask<'a> {

@@ -1,4 +1,6 @@
 export const hi = {
+  "A private tab needs your help": "एक निजी टैब में आपकी मदद चाहिए",
+  "Open the chat on the computer running Chausar.": "जिस कंप्यूटर पर चौसर चल रहा है, उस पर चैट खोलें।",
   "Review question": "सवाल देखें",
   "Review all ({n})": "सभी देखें ({n})",
   "More actions": "और विकल्प",

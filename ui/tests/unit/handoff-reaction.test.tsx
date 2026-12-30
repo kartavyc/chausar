@@ -11,6 +11,7 @@ const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
   refetch: vi.fn(),
   scope: {
     owner: true,
+    host: true,
     supported: true,
     language: "en",
     workspace: "sample",
@@ -20,8 +21,13 @@ const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
 vi.mock("@/engine", () => ({
   useCall: () => call,
   useHasAll: () => scope.supported,
-  useOp: (_: string, input: { conversation_id: string }) => ({
-    data: input.conversation_id === "chat-a" && scope.workspace === "sample" ? scope.requests : [],
+  useOp: (op: string, input: { conversation_id: string }) => ({
+    data:
+      op === "people.me"
+        ? { host_owner: scope.host }
+        : input.conversation_id === "chat-a" && scope.workspace === "sample"
+          ? scope.requests
+          : [],
     refetch,
   }),
   useWorkspace: () => ({ id: scope.workspace }),
@@ -88,6 +94,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(scope, {
     owner: true,
+    host: true,
     supported: true,
     workspace: "sample",
     language: "en",

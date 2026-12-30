@@ -42,7 +42,7 @@ export function WatchedApproval(props: ComponentProps<typeof ApprovalCard>) {
   const seen = a.facts.bound;
   const enabled = owner === true && available && a.workspace_id === workspace && a.state === "pending";
   const renew = useEffectEvent(() => {
-    if (enabled && seen && !watch.isPending && a.expires_at > Date.now()) {
+    if (enabled && seen && !watch.isPending) {
       watch.mutate({ id: a.id, seen, expires_at: a.expires_at });
     }
   });

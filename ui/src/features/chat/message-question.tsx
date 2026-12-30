@@ -87,6 +87,9 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
         done === null && !q.gone ? "border-line-strong shadow-[0_2px_6px_rgb(0_0_0/0.04)]" : "border-line",
       )}
     >
+      {ordinary && message?.sender.kind === "agent" && (
+        <p className="mb-1 text-sm wrap-anywhere text-fg2">{actor(message.sender, { asking: true })}</p>
+      )}
       {plan ? (
         <>
           <p id={heading} className="font-semibold">
@@ -140,6 +143,11 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
         <QuestionCheck message={message} id={q.id} draft={draft} />
       ) : (
         <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
+          {ordinary && (
+            <p className="text-sm text-fg2">
+              {t("Your answer goes in this chat. It does not approve any action.")}
+            </p>
+          )}
           {ordinary && options.length > 0 && (
             <p className="text-sm text-fg2">
               {q.multiple
@@ -176,8 +184,9 @@ function QuestionCard({ part: q, reactionScope, message, draft }: QuestionProps 
               )}
             </div>
           )}
-          <div className="flex gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             <Input
+              className="min-w-0 flex-1 basis-32"
               value={own}
               disabled={sending}
               onChange={(e) => draft.set({ picked, own: e.target.value })}

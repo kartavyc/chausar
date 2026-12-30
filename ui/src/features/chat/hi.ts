@@ -115,6 +115,13 @@ export const hi = {
   ...clearConversationHi,
   ...elementPickerHi,
   ...messageQuotesHi,
+  "Your answer goes in this chat. It does not approve any action.":
+    "आपका जवाब इसी चैट में जाएगा। इससे किसी काम को मंज़ूरी नहीं मिलती।",
+  "Open this chat on the computer running Chausar to take over. Keep private details out of chat.":
+    "नियंत्रण लेने के लिए जिस कंप्यूटर पर चौसर चल रहा है, उस पर यह चैट खोलें। निजी जानकारी चैट में न लिखें।",
+  "You have control on the computer running Chausar. Hand back the tab there when you finish.":
+    "जिस कंप्यूटर पर चौसर चल रहा है, उस पर टैब आपके नियंत्रण में है। काम पूरा होने पर वहीं से टैब वापस सौंपें।",
+  "Private tab request {number}": "निजी टैब का अनुरोध {number}",
   "Browser handoff": "ब्राउज़र का नियंत्रण",
   "Browser handoff {n}": "ब्राउज़र का नियंत्रण {n}",
   "This tab is unavailable. Ask the agent to open it again.":

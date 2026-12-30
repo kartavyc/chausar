@@ -116,3 +116,30 @@ async fn a_watched_request_can_be_answered_after_the_first_timer_but_never_past_
     eventually("the recorded yes is still valid", || read(&k, &a.id).state == ApprovalState::Done).await;
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_late_timer_cannot_keep_a_card_open_or_hide_it_from_expired_history() {
+    let clock = Clock::manual(START);
+    let k = testkit::open(testkit::temp_home(), clock.clone(), vec![Box::new(Fixture)]);
+    let live = request(agent(&k, "detached")).await;
+    let due = request(agent(&k, "sample").with_tool_call("first")).await;
+    let c = owner(&k);
+    let get = || c.call("approvals.get", json!({"id":due.id}));
+    clock.advance(30 * MINUTE - 1);
+    assert_eq!(get().await.unwrap()["state"], "pending");
+    clock.advance(1);
+    let view = get().await.unwrap();
+    assert_eq!(view["state"], "expired");
+    assert_eq!(view["updated_at"], due.expires_at);
+    assert_eq!(c.call("approvals.list", json!({"state":"expired"})).await.unwrap(), json!([view]));
+    let pending = c.call("approvals.list", json!({"state":"pending"})).await.unwrap();
+    assert_eq!(pending.as_array().unwrap().len(), 1);
+    assert_eq!(pending[0]["id"], live.id);
+    assert!(c.call("approvals.list", json!({})).await.unwrap().as_array().unwrap().contains(&view));
+    assert_eq!(read(&k, &due.id).state, ApprovalState::Pending);
+    assert_eq!(
+        c.call("approvals.answer", json!({"id":due.id,"approve":false})).await.unwrap_err().code,
+        Code::NotAllowedNow
+    );
+    assert_eq!(read(&k, &due.id).state, ApprovalState::Expired);
+}

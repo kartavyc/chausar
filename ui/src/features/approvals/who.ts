@@ -123,7 +123,7 @@ export function alwaysFor(
   f: Facts,
   person: string | null,
 ): Always {
-  if (privateReply(a) || unavailableFile(a)) return { tool: false };
+  if (privateReply(a) || unavailableFile(a) || a.tool === "terminals.run") return { tool: false };
   // Each of these is looked at on its own, every time. "Always" would hand over the whole list.
   if (a.effect === "admin" || a.effect === "delete" || fixedApprovalTools.has(a.tool)) return { tool: false };
   // These operations require the owner's answer on every call, even with a standing rule.

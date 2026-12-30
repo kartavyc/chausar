@@ -2,6 +2,7 @@ import { Hand } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useCall, useHasAll, useOp, useWorkspace } from "@/engine";
 import type { ChatBrowserHandoff } from "@/engine/ops";
+import { agentName } from "@/features/agents/names";
 import { t } from "@/i18n";
 import { Button } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -47,6 +48,10 @@ export function BrowserHandoffs({
 type HandoffAction = "take" | "open" | "return";
 
 function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boolean; beside?: boolean }) {
+  const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
+  // A paired owner can see that help is needed, but only the host can
+  // control a requested tab. Never open a panel or offer input remotely.
+  const host = !me.error && me.data?.host_owner === true;
   const requests = useOp(
     "browser.chat_handoffs",
     { conversation_id: chat },
@@ -67,15 +72,15 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
   const { query } = usePlace();
   const panel = query.get("panel");
   const pending = useRef<AbortController | null>(null);
-  const mayOpen = useRef(writes);
+  const mayOpen = useRef(writes && host);
   const latest = useRef(requests.data);
   const liveStatus = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState<{ request: string; action: HandoffAction }>();
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   useLayoutEffect(() => {
-    mayOpen.current = writes;
+    mayOpen.current = writes && host;
     latest.current = requests.error ? undefined : requests.data;
-  }, [writes, requests.data, requests.error]);
+  }, [writes, host, requests.data, requests.error]);
   useLayoutEffect(
     () => () => {
       pending.current?.abort();
@@ -85,7 +90,7 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
   );
 
   async function act(item: ChatBrowserHandoff, action: HandoffAction, trigger: HTMLButtonElement) {
-    if (!writes || !item.live || pending.current) return;
+    if (!host || !writes || !item.live || pending.current) return;
     const work = new AbortController();
     const address = window.location.pathname + window.location.search;
     pending.current = work;
@@ -148,6 +153,8 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
         <BrowserHandoffCard
           key={item.request}
           item={item}
+          chat={chat}
+          host={host}
           number={items.length > 1 ? index + 1 : undefined}
           writes={writes}
           openChat={beside ? "/chat/" + encodeURIComponent(chat) : undefined}
@@ -173,6 +180,8 @@ function PendingHandoffs({ chat, writes, beside }: { chat: string; writes: boole
 
 function BrowserHandoffCard({
   item,
+  chat,
+  host,
   number,
   shown,
   writes,
@@ -182,6 +191,8 @@ function BrowserHandoffCard({
   act,
 }: {
   item: ChatBrowserHandoff;
+  chat: string;
+  host: boolean;
   number?: number;
   shown: boolean;
   writes: boolean;
@@ -194,31 +205,43 @@ function BrowserHandoffCard({
   const status = useId();
   const asked = item.state === "asked";
   return (
-    <section aria-labelledby={heading} className="rounded-xl border border-line bg-surface p-3 text-sm">
+    <section
+      aria-labelledby={heading}
+      className="min-w-0 rounded-xl border border-line bg-surface p-3 text-sm wrap-anywhere"
+    >
       <h3 id={heading} className="flex items-center gap-2 font-medium">
         <Hand size={15} className="shrink-0 text-accent-text" aria-hidden />
         {number ? t("Browser handoff {n}", { n: number }) : t("Browser handoff")}
       </h3>
+      <RequestOrigin chat={chat} item={item} />
       <p id={status} role="status" className="mt-1 text-fg2">
         {!item.live
           ? t("This tab is unavailable. Ask the agent to open it again.")
-          : asked
-            ? t("An agent needs your help in this tab. Keep private details out of chat.")
-            : t(
-                "You have control. Closing the panel keeps it with you. Handing back gives the agent a blank tab.",
-              )}
+          : !host
+            ? asked
+              ? t(
+                  "Open this chat on the computer running Chausar to take over. Keep private details out of chat.",
+                )
+              : t(
+                  "You have control on the computer running Chausar. Hand back the tab there when you finish.",
+                )
+            : asked
+              ? t("An agent needs your help in this tab. Keep private details out of chat.")
+              : t(
+                  "You have control. Closing the panel keeps it with you. Handing back gives the agent a blank tab.",
+                )}
       </p>
-      {item.live && openChat && (
+      {item.live && host && openChat && (
         <Button asChild size="sm" className="mt-2">
           <Link to={openChat} aria-describedby={status}>
             {t("Open chat")}
           </Link>
         </Button>
       )}
-      {item.live && !writes && !openChat && (
+      {item.live && host && !writes && !openChat && (
         <p className="mt-1 text-fg2">{t("Continue writing here to use the tab beside this chat.")}</p>
       )}
-      {item.live && writes && (
+      {item.live && host && writes && (
         <div className="mt-2 flex flex-wrap gap-2 [&_button]:h-auto! [&_button]:min-h-8 [&_button]:max-w-full [&_button]:whitespace-normal!">
           {asked ? (
             <Button
@@ -265,5 +288,33 @@ function BrowserHandoffCard({
         </div>
       )}
     </section>
+  );
+}
+
+// Resolve only the engine's binding for this request. The stable number
+// distinguishes two private tabs without displaying a URL, title or reason.
+function RequestOrigin({ chat, item }: { chat: string; item: ChatBrowserHandoff }) {
+  const workspace = useWorkspace().id;
+  const events = useOp("activity.list", { topics: ["browser_tabs"], entity_id: item.tab, limit: 30 });
+  const agents = useOp("agents.list", {});
+  if (events.error || agents.error) return null;
+  const event = events.data?.find((e) => {
+    const data = e.data as { conversation?: unknown; request?: unknown } | null;
+    return (
+      e.workspace_id === workspace &&
+      e.topic === "browser_tabs" &&
+      e.kind === "chat_handoff" &&
+      e.entity_id === item.tab &&
+      data?.conversation === chat &&
+      data.request === item.request
+    );
+  });
+  if (!event) return null;
+  const id = (event.data as { agent?: unknown }).agent;
+  const agent = agents.data?.find((a) => a.id === id && a.workspace_id === workspace && !a.hidden);
+  return (
+    <p className="mt-1 text-fg2">
+      {agentName(agent, { always: true })} · {t("Private tab request {number}", { number: event.seq })}
+    </p>
   );
 }

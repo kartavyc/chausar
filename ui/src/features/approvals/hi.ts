@@ -11,6 +11,24 @@ export const permissionLimitsHi = {
 };
 
 export const hi = {
+  "Command started": "कमांड शुरू हुई",
+  "Check command output": "कमांड का नतीजा देखें",
+  "Confined to this workspace's folders and a private temporary folder":
+    "सिर्फ़ इस वर्कस्पेस के फ़ोल्डर और एक निजी अस्थायी फ़ोल्डर तक सीमित",
+  "Confined to this workspace's folders and a private temporary folder, with the access below":
+    "इस वर्कस्पेस के फ़ोल्डर और एक निजी अस्थायी फ़ोल्डर तक सीमित। नीचे दी गई अतिरिक्त पहुँच भी मिलेगी।",
+  "Not confined: this computer cannot confine commands, so it could reach anything you can":
+    "यह कंप्यूटर कमांड की पहुँच सीमित नहीं कर सकता। आप जहाँ भी पहुँच सकते हैं, यह कमांड वहाँ पहुँच सकती है।",
+  "As you: it can reach everything you can": "आपकी तरह इसे भी आपकी हर चीज़ तक पहुँच मिलेगी।",
+  "Nothing beyond this workspace's folders; no network": "इस वर्कस्पेस के फ़ोल्डर से बाहर या नेटवर्क पर कोई पहुँच नहीं",
+  "No file the command line names could be found.": "कमांड में दी गई कोई फ़ाइल नहीं मिली।",
+  "{files} files, {bytes} bytes in the folder this runs in. If any file there differs when it starts, nothing starts.":
+    "इस फ़ोल्डर में {files} फ़ाइलें हैं, कुल {bytes} बाइट। कोई भी फ़ाइल बदली तो कमांड शुरू नहीं होगी।",
+  "Run once": "एक बार चलाएँ",
+  "This starts the command once in the folder shown. It may keep running after you leave this chat.":
+    "यह कमांड दिखाए गए फ़ोल्डर में एक बार शुरू होगी। चैट बंद करने के बाद भी यह चलती रह सकती है।",
+  "This request expired. Ask for a new request if you still want this action.":
+    "इस अनुरोध का समय खत्म हो गया है। अगर अब भी यह काम चाहिए तो नया अनुरोध माँगें।",
   "Checking the decision": "फ़ैसला जाँच रहे हैं",
   "Approve this request and allow future requests": "इस अनुरोध को मंज़ूरी दें और आगे के लिए भी अनुमति दें",
   "{name} can create or replace any file in this workspace across chats, including linked folders.":

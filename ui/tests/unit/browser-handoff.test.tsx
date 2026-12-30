@@ -11,6 +11,7 @@ const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
   refetch: vi.fn(),
   scope: {
     owner: true,
+    host: true,
     supported: true,
     language: "en",
     workspace: "sample",
@@ -20,8 +21,13 @@ const { call, openPanel, refetch, scope } = vi.hoisted(() => ({
 vi.mock("@/engine", () => ({
   useCall: () => call,
   useHasAll: () => scope.supported,
-  useOp: (_: string, input: { conversation_id: string }) => ({
-    data: input.conversation_id === "chat-a" && scope.workspace === "sample" ? scope.requests : [],
+  useOp: (op: string, input: { conversation_id: string }) => ({
+    data:
+      op === "people.me"
+        ? { host_owner: scope.host }
+        : input.conversation_id === "chat-a" && scope.workspace === "sample"
+          ? scope.requests
+          : [],
     refetch,
   }),
   useWorkspace: () => ({ id: scope.workspace }),
@@ -74,6 +80,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(scope, {
     owner: true,
+    host: true,
     supported: true,
     workspace: "sample",
     language: "en",
@@ -241,4 +248,17 @@ it("keeps hand-back locked until the updated request is read after a lost acknow
   expect(call).toHaveBeenCalledTimes(1);
   expect(refetch).toHaveBeenCalledTimes(1);
   expect(buttons("Hand back")).toHaveLength(0);
+});
+
+it("keeps a paired owner on the private handoff status through both phases", async () => {
+  scope.host = false;
+  const { host, render } = await mount();
+  expect(host.textContent).toContain("Open this chat on the computer running Chausar");
+  expect(host.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
+  scope.requests = [{ ...asked, state: "person" }];
+  await render();
+  expect(host.textContent).toContain("Hand back the tab there");
+  expect(host.find((el) => el.tagName === "BUTTON")).toHaveLength(0);
+  expect(call).not.toHaveBeenCalled();
+  expect(openPanel).not.toHaveBeenCalled();
 });

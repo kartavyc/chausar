@@ -3,6 +3,7 @@ import type { Engine } from "@/engine";
 import type { Server } from "@/engine/servers";
 import {
   accessibleChat,
+  browserTakeovers,
   fingerprint,
   joinedClick,
   joinedDestination,
@@ -127,8 +128,12 @@ async function checkTarget(target: Click, space: Workspace, read: Read) {
     return "/";
   const list = await engine.call("notices.list", {}, options);
   if (!active() || list.workspace_id !== ws || list.quiet !== false) return;
+  const lines =
+    !desktop && !("source" in target) && target.kind === "takeover"
+      ? await browserTakeovers(engine, options)
+      : list.list.filter((line) => line.kind !== "takeover");
   const matches = await Promise.all(
-    list.list.map(async (n) =>
+    lines.map(async (n) =>
       "source" in target
         ? target.source === "local" && target.id === (await noticeId(n))
         : n.key === target.key &&
@@ -140,7 +145,7 @@ async function checkTarget(target: Click, space: Workspace, read: Read) {
             : n.things.length === 1),
     ),
   );
-  const [fresh, duplicate] = list.list.filter((_, i) => matches[i]);
+  const [fresh, duplicate] = lines.filter((_, i) => matches[i]);
   if (!active() || !fresh || duplicate) return;
   const to = destination(fresh);
   const room = to && /^\/chat\/([a-zA-Z0-9_-]+)$/.exec(to)?.[1];

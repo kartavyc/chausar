@@ -58,7 +58,7 @@ export function accessibleChat(chat: Conversation, room: string, ws: string) {
 
 function openable(line: NoticeLine): { kind: Kind; to: string } | null {
   const kind = kinds.find((kind) => kind === line.kind);
-  const to = kind === "takeover" ? line.path : kind && destination(line);
+  const to = kind && destination(line);
   if (!kind || !to || !line.key || !Number.isSafeInteger(line.at) || !line.things.length) return null;
   return { kind, to };
 }
@@ -77,9 +77,12 @@ async function readJoined(
     engine.call("people.me", {}, options),
     engine.call("workspaces.list", {}, { signal }),
   ]);
+  // Owner devices have no member id. Bind their receipts to this exact
+  // saved login so even a second owner on the same server cannot reuse one.
+  const pairedOwner = !local && !me.host_owner && me.role === "owner" && !!engine.link.token;
   if (
     !valid() ||
-    (local ? !me.host_owner : me.host_owner || !me.device_id) ||
+    (local ? !me.host_owner : me.host_owner || (!me.device_id && !pairedOwner)) ||
     (me.workspaces && !me.workspaces.includes(ws)) ||
     (me.may && !me.may.includes("notices.list")) ||
     !spaces.some((w) => w.id === ws && w.created_at === workspace.created_at && w.state === "active")
@@ -89,19 +92,18 @@ async function readJoined(
   const scope = await fingerprint([
     "joined-notice-scope",
     engine.link.url,
-    local ? "local-owner" : me.device_id,
+    local ? "local-owner" : pairedOwner ? ["paired-owner", await noticeOrigin(engine.link)] : me.device_id,
     ws,
     workspace.created_at,
   ]);
   if (!valid() || (expected && expected.scope !== scope)) return null;
-  // Only the local owner needs this extra source. Local work alerts already
-  // belong to the engine supervisor, even with several windows open.
-  const requests = local ? await takeoverNotices(engine, options) : undefined;
+  // The local supervisor already owns all other alerts for this computer.
+  const requests = local || pairedOwner ? await takeoverNotices(engine, options).catch(() => []) : [];
   if (!valid()) return null;
-  if (requests && !requests.length) return { scope, quiet: false, hindi, rows: [] };
+  if (local && !requests.length) return { scope, quiet: false, hindi, rows: [] };
   const snapshot = await engine.call("notices.list", { language: hindi ? "hi" : "en" }, options);
   if (!valid() || snapshot.workspace_id !== ws || typeof snapshot.quiet !== "boolean") return null;
-  const lines = requests ?? snapshot.list.filter((line) => line.kind !== "takeover");
+  const lines = local ? requests : [...requests, ...snapshot.list.filter((line) => line.kind !== "takeover")];
   const rows = await Promise.all(
     lines
       .flatMap((line) => {
@@ -163,4 +165,23 @@ export async function joinedDestination(read: Read, click: JoinedClick): Promise
   const checked = await readJoined(read, click);
   if (checked?.quiet) return;
   return checked?.rows.find(({ id }) => id === click.id)?.to;
+}
+
+// Browser notifications have no native receipt. Rebuild them on click from
+// the same owner-only reads, including chat access and the reader's mute.
+export async function browserTakeovers(
+  engine: Pick<Engine, "call">,
+  options: { workspace: string; signal: AbortSignal },
+) {
+  const me = await engine.call("people.me", {}, options);
+  if (me.role !== "owner" || (me.workspaces && !me.workspaces.includes(options.workspace))) return [];
+  const requests = await takeoverNotices(engine, options);
+  const visible = await Promise.all(
+    requests.map(async (line) => {
+      const id = line.path.slice("/chat/".length);
+      const chat = await engine.call("conversations.get", { id }, options);
+      return accessibleChat(chat, id, options.workspace);
+    }),
+  );
+  return requests.filter((_, i) => visible[i]);
 }

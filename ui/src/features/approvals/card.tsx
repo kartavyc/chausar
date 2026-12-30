@@ -9,19 +9,7 @@ import type { Approval, Effect, Money, Remember, ShownChange } from "@/contracts
 import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said as engine } from "@/i18n/said";
-import {
-  Button,
-  ErrorNote,
-  Input,
-  Field,
-  Menu,
-  type MenuItem,
-  MoneyInput,
-  advice,
-  useNow,
-  cx,
-  money,
-} from "@/kit";
+import { Button, ErrorNote, Input, Field, Menu, type MenuItem, MoneyInput, advice, cx, money } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import { Settle } from "@/features/activity/settle";
 import { agentName } from "@/features/agents/names";
@@ -92,6 +80,7 @@ export function yesLabel(
     if (batch.actions.length > 1) return t("Approve all {n} once", { n: batch.actions.length });
     return batch.actions[0]?.name === "TWITTER_CREATION_OF_A_POST" ? t("Publish it") : t("Send it");
   }
+  if (a.tool === "terminals.run") return t("Run once");
   if (a.tool === OWN) return t("Allow once");
   if (aboutPermissionChange(a)) return t("Save permission change");
   if (aboutSideWork(a.tool)) return t("Start side work");
@@ -160,7 +149,6 @@ export function ApprovalCard({
   // even when its event or our acknowledgement never arrived.
   const recheck = owner === true && given.workspace_id === workspace && !!answer.error;
   const live = useOp("approvals.get", { id: given.id }, { enabled: answer.isSuccess || recheck });
-  const clock = useNow();
   // Refused because it changed since it was opened: the engine sent the new version with the refusal.
   const since = privateReply(given) ? undefined : sinceSeen(answerError, given);
   const newest = [
@@ -194,8 +182,24 @@ export function ApprovalCard({
     );
     return () => timers.forEach(clearTimeout);
   }, [awaiting, newest.id, refetch, workspace]);
-  const late = newest.state === "pending" && newest.expires_at <= clock;
-  const a: Approval = late ? { ...newest, state: "expired", updated_at: newest.expires_at } : newest;
+  // A phone's clock may be fast, or another screen may have renewed this
+  // request. Use the deadline to schedule a read, never to invent an outcome.
+  const a = newest;
+  useEffect(() => {
+    if (!canRead || a.workspace_id !== workspace || a.state !== "pending") return;
+    const delay = Math.max(0, a.expires_at - Date.now() + 50);
+    if (delay > 2_147_483_647) return;
+    let timer = setTimeout(check, delay);
+    let stopped = false;
+    async function check() {
+      const result = await refetch({ cancelRefetch: false });
+      if (!stopped && (result.error || result.data?.state === "pending")) timer = setTimeout(check, 30_000);
+    }
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [a.id, a.workspace_id, a.state, a.expires_at, workspace, canRead, refetch]);
   const profile = aboutProfile(a.tool);
   const picture = profile && hasProfilePicture(a);
   const savingPermission = a.tool === "permissions.save";
@@ -425,7 +429,13 @@ export function ApprovalCard({
         approval={now}
         title={edited && !fresh ? engine(a.title) : heading(a, fresh ? facts.summary : null)}
         receipt={evidence}
-        requester={team ? t("{name}, for {others}", { name, others: team.others }) : said ? undefined : name}
+        requester={
+          team
+            ? t("{name}, for {others}", { name, others: team.others })
+            : said && !native && !["files.write", "terminals.run"].includes(a.tool)
+              ? undefined
+              : name
+        }
         checking={edited && !fresh}
         history={
           history && (
@@ -555,6 +565,11 @@ export function ApprovalCard({
           <>
             {profile && profileVisible && a.state === "done" && !open && (
               <RemainingProfileChanges approval={a} />
+            )}
+            {!native && a.state === "expired" && (
+              <p className="mt-2 text-sm text-fg2">
+                {t("This request expired. Ask for a new request if you still want this action.")}
+              </p>
             )}
             {native && <OwnPermissionOutcome approval={a} compact={!open} />}
             {a.answer_note && <p className={cx("text-fg2", open && "mt-3")}>{a.answer_note}</p>}
@@ -700,6 +715,13 @@ export function ApprovalCard({
           </div>
         ) : (
           <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            {a.tool === "terminals.run" && (
+              <p className="basis-full text-sm text-fg2">
+                {t(
+                  "This starts the command once in the folder shown. It may keep running after you leave this chat.",
+                )}
+              </p>
+            )}
             {a.tool === "files.write" && !restrictedFile && (
               <p className="basis-full text-sm text-fg2">
                 {t("Your approval covers this file change once.")}

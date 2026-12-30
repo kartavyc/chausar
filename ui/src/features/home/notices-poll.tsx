@@ -9,10 +9,11 @@ import { useQueries } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { NoticeLine, NoticesNow } from "@/contracts";
 import { useEngine, useHas, useOp, useStatus, useWorkspace } from "@/engine";
-import { language } from "@/i18n";
+import { language, t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { prefs, toast, useStore } from "@/kit";
 import { browserNotice, canNotify, useMuted } from "./notice-delivery";
+import { browserTakeovers } from "./joined-notice-access";
 import { clickFor, useOpenNotice } from "./notice-open";
 
 const EVERY = 30_000;
@@ -25,6 +26,7 @@ export function NoticesPoll() {
   const shell = typeof window !== "undefined" && Boolean(window.__TAURI__);
   const online = useStatus().state === "online";
   const has = useHas("notices.list") && !shell;
+  const handoffs = useHas("browser.chat_handoffs") && on;
   const engine = useEngine();
   const openNotice = useOpenNotice();
   const here = useWorkspace().id;
@@ -35,8 +37,22 @@ export function NoticesPoll() {
   const activeSpaces = (spaces.data ?? []).filter((w) => w.state === "active");
   const lists = useQueries({
     queries: activeSpaces.map((w) => ({
-      queryKey: ["notices.list", w.id, lang, replyTitles],
-      queryFn: () => engine.call("notices.list", request, { workspace: w.id }),
+      queryKey: ["notices.list", w.id, lang, replyTitles, handoffs],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const options = { workspace: w.id, signal };
+        const now = await engine.call("notices.list", request, options);
+        const list = now.list.filter((line) => line.kind !== "takeover");
+        if (handoffs && !now.quiet && now.workspace_id === w.id) {
+          const extra = await browserTakeovers(engine, options).catch(() => []);
+          for (const line of extra)
+            list.push({
+              ...line,
+              title: t("A private tab needs your help"),
+              body: t("Open the chat on the computer running Chausar."),
+            });
+        }
+        return { ...now, list };
+      },
       // A different preview choice may have left an old snapshot in the cache.
       staleTime: 0,
       refetchInterval: EVERY,
@@ -45,6 +61,7 @@ export function NoticesPoll() {
       meta: {
         topics: [
           "approvals",
+          ...(handoffs ? ["browser_tabs", "browser_profiles"] : []),
           "briefings",
           "insights",
           "sites",

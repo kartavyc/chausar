@@ -10,6 +10,10 @@ export function destination(n: Pick<NoticeLine, "path" | "kind" | "key">): strin
     const id = /^\/workflows\/runs\/(wfr_[a-zA-Z0-9_-]+)$/.exec(n.path)?.[1];
     return id && n.key === "routine-failure:" + id ? n.path : undefined;
   }
+  if (n.kind === "takeover")
+    return /^handoff:[a-zA-Z0-9_-]+$/.test(n.key) && /^\/chat\/[a-zA-Z0-9_-]+$/.test(n.path)
+      ? n.path
+      : undefined;
   if (n.path === "/") return "/";
   if (n.kind === "watch" && n.path === "/settings/watching") return n.path;
   if (n.kind === "assigned") return "/work?focus=mine";
