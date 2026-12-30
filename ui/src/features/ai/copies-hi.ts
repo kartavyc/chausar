@@ -8,7 +8,7 @@ export const copiesHi = {
     "इस Mac के सभी वर्कस्पेस के लिए OpenCode का चुनाव सहेज लिया।",
   "Switch OpenCode for all workspaces?": "सभी वर्कस्पेस के लिए OpenCode की प्रति बदलें?",
   "Chausar will verify and start OpenCode {version} in a temporary folder. Like other apps, it can access your files. No message will be sent.":
-    "चौसर OpenCode {version} की जाँच करके उसे अस्थायी फ़ोल्डर में चलाएगा। दूसरे ऐप की तरह यह आपकी फ़ाइलें खोल सकता है। कोई संदेश नहीं भेजा जाएगा।",
+    "Chausar OpenCode {version} की जाँच करके उसे अस्थायी फ़ोल्डर में चलाएगा। दूसरे ऐप की तरह यह आपकी फ़ाइलें खोल सकता है। कोई संदेश नहीं भेजा जाएगा।",
   "The next connection will use your system copy and its own settings.":
     "अगला कनेक्शन आपके सिस्टम की प्रति और उसकी सेटिंग इस्तेमाल करेगा।",
   "OpenCode will be unavailable until you select or install a copy.":
@@ -21,23 +21,23 @@ export const copiesHi = {
   "OpenCode {version} download failed.": "OpenCode {version} डाउनलोड नहीं हो सका।",
   "Your selection has not changed.": "आपका चुनाव नहीं बदला है।",
   "Chausar saves OpenCode from npm separately from your system copy and sign-ins. You can check Zen models without a key. Your OpenCode Go key stays separate.":
-    "चौसर npm से OpenCode की अलग प्रति सहेजता है। सिस्टम की प्रति और आपके साइन इन अलग रहते हैं। आप बिना कुंजी के Zen मॉडल देख सकते हैं। OpenCode Go की कुंजी अलग रहती है।",
+    "Chausar npm से OpenCode की अलग प्रति सहेजता है। सिस्टम की प्रति और आपके साइन इन अलग रहते हैं। आप बिना कुंजी के Zen मॉडल देख सकते हैं। OpenCode Go की कुंजी अलग रहती है।",
   "Disconnect OpenCode before switching between the system and Chausar copies.":
-    "सिस्टम और चौसर की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
+    "सिस्टम और Chausar की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
   "OpenCode is busy. Switch copies after work or checks finish.":
     "OpenCode व्यस्त है। काम या जाँच पूरी होने के बाद प्रति बदलें।",
   "Recommended copy": "सुझाई गई प्रति",
   "Latest release": "नवीनतम संस्करण",
   "Chausar will download {size} MB from npm and verify the files. The program stays inactive until you choose it.":
-    "चौसर npm से {size} MB डाउनलोड करके फ़ाइलों की जाँच करेगा। आपके चुनने तक यह प्रोग्राम नहीं चलेगा।",
+    "Chausar npm से {size} MB डाउनलोड करके फ़ाइलों की जाँच करेगा। आपके चुनने तक यह प्रोग्राम नहीं चलेगा।",
   "Remove OpenCode {version}?": "OpenCode {version} हटाएँ?",
   "Choose Check OpenCode models to review access and list available models.":
     "अनुमतियाँ और उपलब्ध मॉडल देखने के लिए “OpenCode के मॉडल जाँचें” चुनें।",
   "Download new OpenCode releases automatically?": "OpenCode के नए संस्करण अपने आप डाउनलोड करें?",
   "Each hourly check can save one newer OpenCode 2 release from npm, up to 512 MiB per download. Chausar keeps up to five copies. You choose when to test and use each one.":
-    "हर घंटे की जाँच में npm से OpenCode 2 का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। चौसर पाँच प्रतियाँ तक रखता है। कौन सी प्रति कब जाँचनी और इस्तेमाल करनी है, यह आप तय करते हैं।",
+    "हर घंटे की जाँच में npm से OpenCode 2 का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। Chausar पाँच प्रतियाँ तक रखता है। कौन सी प्रति कब जाँचनी और इस्तेमाल करनी है, यह आप तय करते हैं।",
   "While you use a Chausar copy, Chausar can check npm every hour for OpenCode 2 updates. Downloads need separate permission.":
-    "चौसर की प्रति चुनी हो तो हर घंटे npm पर OpenCode 2 के अपडेट की जाँच हो सकती है। डाउनलोड के लिए अलग से अनुमति चाहिए।",
+    "Chausar की प्रति चुनी हो तो हर घंटे npm पर OpenCode 2 के अपडेट की जाँच हो सकती है। डाउनलोड के लिए अलग से अनुमति चाहिए।",
   "Scheduled updates wait until OpenCode is idle.":
     "तय समय पर होने वाले अपडेट के लिए पहले OpenCode का काम पूरा होना चाहिए।",
   "You’re using this release.": "आप यही संस्करण इस्तेमाल कर रहे हैं।",
@@ -47,15 +47,15 @@ export const copiesHi = {
   "Turn off automatic downloads": "अपने आप डाउनलोड बंद करें",
   "Download new Codex releases automatically?": "Codex के नए संस्करण अपने आप डाउनलोड करें?",
   "Each hourly check can save one newer release from OpenAI on GitHub, up to 512 MiB per download. Chausar keeps up to five copies on this Mac. You still choose when to test and use a copy. Your sign-ins stay the same.":
-    "हर घंटे की जाँच में GitHub से OpenAI का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। चौसर इस Mac पर पाँच प्रतियाँ तक रखता है। प्रति को कब परखना और इस्तेमाल करना है, यह आप तय करते हैं। आपके साइन इन नहीं बदलते।",
+    "हर घंटे की जाँच में GitHub से OpenAI का एक नया संस्करण डाउनलोड हो सकता है। हर डाउनलोड का आकार 512 MiB तक हो सकता है। Chausar इस Mac पर पाँच प्रतियाँ तक रखता है। प्रति को कब परखना और इस्तेमाल करना है, यह आप तय करते हैं। आपके साइन इन नहीं बदलते।",
   "With a Chausar copy selected, hourly checks can download and verify newer releases. Turning off checks also turns off automatic downloads.":
-    "चौसर की प्रति चुनी हो तो हर घंटे की जाँच में नए संस्करण डाउनलोड करके उनकी पुष्टि की जा सकती है। जाँच बंद करने पर अपने आप डाउनलोड भी बंद हो जाएगा।",
+    "Chausar की प्रति चुनी हो तो हर घंटे की जाँच में नए संस्करण डाउनलोड करके उनकी पुष्टि की जा सकती है। जाँच बंद करने पर अपने आप डाउनलोड भी बंद हो जाएगा।",
   "Scheduled updates wait until Codex is idle and any pending switch is complete.":
     "तय समय पर होने वाले अपडेट के लिए पहले Codex का काम और प्रति बदलने की प्रक्रिया पूरी होनी चाहिए।",
   "Remove an unused copy to make room for another download.":
     "नए डाउनलोड के लिए जगह बनाने के लिए कोई ऐसी प्रति हटाएँ जो इस्तेमाल में नहीं है।",
   "Codex is busy. Choose a copy now and Chausar will switch when work finishes.":
-    "Codex व्यस्त है। अभी प्रति चुन लें। काम पूरा होते ही चौसर अपने आप प्रति बदल देगा।",
+    "Codex व्यस्त है। अभी प्रति चुन लें। काम पूरा होते ही Chausar अपने आप प्रति बदल देगा।",
   "Current work will finish first. Waiting messages will use the new copy automatically with the same sign-in.":
     "पहले मौजूदा काम पूरा होगा। फिर कतार के संदेश उसी खाते से नई प्रति पर अपने आप चलेंगे।",
   "Codex will switch automatically when current work finishes.":
@@ -86,7 +86,7 @@ export const copiesHi = {
   "Use system copy": "सिस्टम की प्रति इस्तेमाल करें",
   "Automatic download of Codex {version}": "Codex {version} अपने आप डाउनलोड हो रहा है",
   "Chausar saves separate copies from OpenAI on GitHub. It tests a copy in a temporary folder when you download it manually or choose to use it. Your other apps and sign-in stay as they are.":
-    "चौसर GitHub से OpenAI की अलग प्रतियाँ सहेजता है। जब आप खुद कोई प्रति डाउनलोड करते हैं या उसे इस्तेमाल करने के लिए चुनते हैं, तो चौसर उसे अस्थायी फ़ोल्डर में परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
+    "Chausar GitHub से OpenAI की अलग प्रतियाँ सहेजता है। जब आप खुद कोई प्रति डाउनलोड करते हैं या उसे इस्तेमाल करने के लिए चुनते हैं, तो Chausar उसे अस्थायी फ़ोल्डर में परखता है। आपके दूसरे ऐप और साइन इन नहीं बदलते।",
   "Official release": "आधिकारिक संस्करण",
   "Check again": "फिर से जाँचें",
   "Hourly checks on": "हर घंटे जाँच चालू है",

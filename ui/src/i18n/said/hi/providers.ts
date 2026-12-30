@@ -17,7 +17,7 @@ export const hi: Words = {
   "OpenCode is busy. Finish the current work or check and try again.":
     "OpenCode व्यस्त है। मौजूदा काम या जाँच पूरी होने के बाद फिर कोशिश करें।",
   "Disconnect OpenCode before switching between the system and Chausar copies.":
-    "सिस्टम और चौसर की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
+    "सिस्टम और Chausar की प्रतियों के बीच बदलने से पहले OpenCode का कनेक्शन हटाएँ।",
   "Choose a no-key OpenCode model or connect OpenCode Go separately.":
     "बिना कुंजी वाला OpenCode मॉडल चुनें या OpenCode Go अलग से जोड़ें।",
   "Codex could not verify this personal ChatGPT account. Add a separate sign-in to use a different account.":

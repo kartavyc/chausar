@@ -9,6 +9,8 @@ import { reportText } from "./report-starters";
 
 const query = { state: "open", limit: 25 } as const;
 const maximum = 5;
+// Inbox timestamps use the host clock. A paired phone may run a few seconds behind.
+const clockToleranceMs = 15_000;
 
 type Message = { id: string; at: number; older: boolean; source: string; preview: string };
 type Picked = Message & { heading: string; finding: string; replace?: number };
@@ -40,7 +42,7 @@ export function candidates(
       at !== r.last_message_at ||
       !Number.isSafeInteger(at) ||
       at <= 0 ||
-      at > checkedAt
+      at > checkedAt + clockToleranceMs
     )
       return [];
     const source = [
@@ -56,6 +58,15 @@ export function candidates(
 
 function matches(item: Picked, latest?: Message) {
   return latest?.at === item.at && latest.source === item.source && latest.preview === item.preview;
+}
+
+// Saved Markdown retains the label used when the line was written.
+export function inboxLines(original = "") {
+  return original
+    .split("\n")
+    .flatMap((line, index) =>
+      /^- (?:Inbox|इनबॉक्स) · /u.test(line) ? [{ value: String(index), label: line }] : [],
+    );
 }
 
 // A saved report is plain Markdown. The owner chooses the entire old line to
@@ -153,12 +164,7 @@ export function ReportInbox({
       !selected.some((item) => item.id === row.id) &&
       [row.source, row.preview].some((value) => value.toLocaleLowerCase().includes(term)),
   );
-  const previous =
-    original
-      ?.split("\n")
-      .flatMap((line, index) =>
-        line.startsWith("- " + t("Inbox") + " · ") ? [{ value: String(index), label: line }] : [],
-      ) ?? [];
+  const previous = inboxLines(original);
   const ready = allowed && !q.error && !!q.data && !q.isFetching;
   return (
     <section aria-label={t("Inbox evidence")} className="min-w-0 space-y-2 border-y border-line py-3 text-sm">

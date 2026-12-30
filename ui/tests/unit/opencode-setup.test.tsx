@@ -370,7 +370,7 @@ it("passes exact reviewed consent and no key when rechecking OpenCode models in 
   await click("OpenCode के मॉडल जाँचें");
   expect(dialogs().map((el) => el.getAttribute("aria-label"))).toEqual(["OpenCode जोड़ने से पहले"]);
   // Real engine English caution/warning is translated via said() in Hindi.
-  expect(container.textContent).toContain("इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता");
+  expect(container.textContent).toContain("इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता");
   expect(session.call).not.toHaveBeenCalled();
 
   await click("ठीक है, जोड़ें");

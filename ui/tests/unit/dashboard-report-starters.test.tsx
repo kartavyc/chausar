@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Dashboard, Query, Summary, ThreadRow } from "@/contracts";
 import { ReportEditor } from "@/features/dashboards/report-editor";
-import { candidates, withInbox } from "@/features/dashboards/report-inbox";
+import { candidates, inboxLines, withInbox } from "@/features/dashboards/report-inbox";
 import { ReportRequests } from "@/features/dashboards/report-requests";
 import { moneyCopy } from "@/features/dashboards/report-sources";
 import { outlineFor, requestFor, starter, topics, workspaceDay } from "@/features/dashboards/report-starters";
@@ -399,6 +399,10 @@ it("uses only direct incoming previews in the workspace and never copies private
     { last_inbound_at: at + 90000, last_message_at: at + 90000 },
   ];
   const rows = excluded.map((patch) => ({ ...incoming, ...patch }));
+  const ahead = { ...incoming, last_inbound_at: checkedAt + 5000, last_message_at: checkedAt + 5000 };
+  expect(candidates([ahead], "shop", "Asia/Kolkata", checkedAt)).toMatchObject([
+    { id: "thread-private", at: checkedAt + 5000, older: false },
+  ]);
   const messages = candidates([...rows, incoming], "shop", "Asia/Kolkata", checkedAt);
   expect(messages).toHaveLength(1);
   expect(
@@ -412,4 +416,19 @@ it("uses only direct incoming previews in the workspace and never copies private
   expect(withInbox("First\n- Inbox · Old\nLast", [{ ...picked, replace: 1 }])).toBe(
     "First\n" + text.split("\n").at(-1) + "\nLast",
   );
+});
+
+it("offers old Inbox lines in either language without guessing from the subject", () => {
+  const en = "- Inbox · Email · Quote";
+  const hi = "- इनबॉक्स · Gmail · दाम";
+  const report = ["# Sales", en, "A note about " + en, "- Inbox items", hi, en].join("\n");
+  for (const language of ["en", "hi"] as const) {
+    prefs.set((p) => ({ ...p, language }));
+    expect(inboxLines(report)).toEqual([
+      { value: "1", label: en },
+      { value: "4", label: hi },
+      { value: "5", label: en },
+    ]);
+    expect(inboxLines()).toEqual([]);
+  }
 });

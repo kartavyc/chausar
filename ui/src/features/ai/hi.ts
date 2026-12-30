@@ -6,11 +6,11 @@ export const hi = {
   "No approved account has a current reading with room left. Choose an AI in the chat to continue.":
     "मंज़ूर किए गए किसी भी खाते की ताज़ा जानकारी में सीमा बची नहीं दिख रही है। आगे बढ़ने के लिए चैट में AI चुनें।",
   "First account for new chats": "नई चैट के लिए पहला खाता",
-  "How Chausar chooses": "चौसर खाता कैसे चुनता है",
+  "How Chausar chooses": "Chausar खाता कैसे चुनता है",
   "When this is on, each new direct chat starts with the approved account that has the most left. The chat stays on that account unless you switch.":
     "इसे चालू करने पर हर नई निजी चैट उस मंज़ूर किए गए खाते से शुरू होगी जिसकी सबसे ज़्यादा सीमा बची है। जब तक आप खाता नहीं बदलेंगे, चैट उसी खाते पर रहेगी।",
   "Chausar skips empty limits and readings a minute old or missing. Ties follow the order shown. If none qualify, refresh limits in AI settings or choose an AI yourself.":
-    "चौसर उन खातों को छोड़ देता है जिनकी सीमा पूरी हो गई हो या जिनकी जानकारी न मिली हो या एक मिनट पुरानी हो। बराबरी होने पर दिखाया गया क्रम लागू होता है। कोई खाता न मिले तो AI सेटिंग में सीमाएँ दोबारा जाँचें या खुद AI चुनें।",
+    "Chausar उन खातों को छोड़ देता है जिनकी सीमा पूरी हो गई हो या जिनकी जानकारी न मिली हो या एक मिनट पुरानी हो। बराबरी होने पर दिखाया गया क्रम लागू होता है। कोई खाता न मिले तो AI सेटिंग में सीमाएँ दोबारा जाँचें या खुद AI चुनें।",
   "Automatic choice is paused. Use the usual AI, allow switching and check access to at least two matching accounts.":
     "अपने आप खाता चुनना रुका हुआ है। सामान्य AI चुनें, खाता बदलने की अनुमति दें और कम से कम दो मिलते-जुलते खातों की पहुँच जाँचें।",
   "The usual account changed. Review the accounts again.": "सामान्य खाता बदल गया है। खातों को फिर से जाँचें।",
@@ -454,7 +454,7 @@ export const hi = {
   "{name} has tools of its own that Chausar cannot switch off, and it may use them without asking. Chausar keeps it in its work folder, away from your files and sign-ins, and lets it reach only its own service. It does no work for a business until you allow that.":
     "{name} के अपने टूल हैं जिन्हें Chausar बंद नहीं कर सकता, और वह उन्हें बिना पूछे इस्तेमाल कर सकता है। Chausar उसे उसके काम वाले फ़ोल्डर में ही रखता है, आपकी फ़ाइलों और साइन इन से दूर, और उसे सिर्फ़ उसकी अपनी सर्विस तक जाने देता है। जब तक आप इजाज़त न दें, यह किसी कारोबार का काम नहीं करता।",
   "{name} has tools of its own, and Chausar cannot limit them on this computer. It can open, change and send anything you can, and it may not ask you first. It does no work for a business until you allow that.":
-    "{name} के अपने टूल हैं, और इस कंप्यूटर पर चौसर उन्हें रोक नहीं सकता। आप जो कुछ भी खोल, बदल या भेज सकते हैं, वह सब यह भी कर सकता है, और आपसे पहले पूछे बिना भी। जब तक आप इजाज़त न दें, यह किसी कारोबार का काम नहीं करता।",
+    "{name} के अपने टूल हैं, और इस कंप्यूटर पर Chausar उन्हें रोक नहीं सकता। आप जो कुछ भी खोल, बदल या भेज सकते हैं, वह सब यह भी कर सकता है, और आपसे पहले पूछे बिना भी। जब तक आप इजाज़त न दें, यह किसी कारोबार का काम नहीं करता।",
   'Connecting sends {name} one message: "{test}" Its own background service answers it, the same one you use outside Chausar. That uses a little of its AI plan, and the conversation stays in its history.':
     'जोड़ने पर {name} को एक संदेश भेजा जाता है: "{test}" इसका जवाब उसकी अपनी बैकग्राउंड सर्विस देती है, वही जिसे आप Chausar के बाहर इस्तेमाल करते हैं। इसमें उसके AI प्लान का थोड़ा हिस्सा लगता है, और यह बातचीत उसकी हिस्ट्री में रहती है।',
   'Connecting starts {name} and sends it one message: "{test}" Chausar cannot limit it on this computer, so it runs with the same access to your files as you have.':
