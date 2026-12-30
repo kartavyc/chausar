@@ -14,21 +14,23 @@ type DeviceAccess = {
   levels: Levels;
   fixed: boolean;
   includes_future: boolean;
-  live: number;
+  live?: number;
 };
 export type TeamAgentReview = {
   revision: string;
   workspace_id: string;
   workspace_name: string;
-  personal_id: string;
+  personal_id?: string;
   member_name: string;
   agents: { id: string; name: string; archived: boolean; maximum: AgentLevel }[];
   devices: DeviceAccess[];
-  invites: ReviewedInvite[];
+  invites?: ReviewedInvite[];
 };
 
 // Keep older engines usable while the desktop and engine contracts are released separately.
 const useLimitsCall = useCall as unknown as () => {
+  (op: "team_access.review", input: Record<string, never>, signal: AbortSignal): Promise<TeamAgentReview>;
+  (op: "team_access.limit", input: { revision: string; limits: Levels }): Promise<Done>;
   (
     op: "devices.review_team_agents",
     input: { personal_id: string },
@@ -66,9 +68,11 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
   return (
     <div className="space-y-3">
       <p>
-        {t(
-          "Each device keeps its stricter limits. New agents stay hidden until you allow them. Other workspaces stay the same.",
-        )}
+        {review.personal_id
+          ? t(
+              "Each device keeps its stricter limits. New agents stay hidden until you allow them. Other workspaces stay the same.",
+            )
+          : t("Stricter device limits stay in place. Only the owner can raise limits or allow new agents.")}
       </p>
       <p>
         {t(
@@ -92,7 +96,9 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
                 {t("Custom roles")} · {roles.join(", ")}
               </p>
             )}
-            <p className="text-sm">{t("Open connections when checked · {count}", { count: live })}</p>
+            {review.personal_id && live !== undefined && (
+              <p className="text-sm">{t("Open connections when checked · {count}", { count: live })}</p>
+            )}
             <p className="text-sm">
               {access.includes_future ? t("Currently includes new agents") : t("New agents already hidden")}
             </p>
@@ -101,7 +107,7 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
           </section>
         );
       })}
-      {!!review.invites.length && (
+      {!!review.invites?.length && (
         <section className="border-t border-line pt-2">
           <h3 className="font-semibold">{t("Unused invitations to cancel")}</h3>
           {review.invites.map((invite) => (
@@ -115,14 +121,22 @@ export function TeamAgentImpact({ review, limits }: { review: TeamAgentReview; l
   );
 }
 
-export function TeamAgentLimits({ target, close }: { target: TeamRemovalTarget; close: () => void }) {
+export function TeamAgentLimits({
+  target,
+  close,
+}: {
+  target: TeamRemovalTarget | { workspace_id: string; delegated: true };
+  close: () => void;
+}) {
   const call = useLimitsCall();
   const [attempt, setAttempt] = useState(0);
   const [review, setReview] = useState<TeamAgentReview>();
   const [limits, setLimits] = useState<Levels>({});
   const [error, setError] = useState<EngineError["code"]>();
   const [stage, setStage] = useState<"edit" | "confirm" | "saving" | "done">("edit");
-  const { workspace_id: workspace, personal_id: personal } = target;
+  const workspace = target.workspace_id;
+  const delegated = "delegated" in target;
+  const personal = delegated ? undefined : target.personal_id;
   const refresh = () => {
     setReview(undefined);
     setStage("edit");
@@ -132,7 +146,11 @@ export function TeamAgentLimits({ target, close }: { target: TeamRemovalTarget; 
 
   useEffect(() => {
     const request = new AbortController();
-    void call("devices.review_team_agents", { personal_id: personal }, request.signal)
+    const query =
+      personal === undefined
+        ? call("team_access.review", {}, request.signal)
+        : call("devices.review_team_agents", { personal_id: personal }, request.signal);
+    void query
       .then((result) => {
         if (request.signal.aborted) return;
         if (result.workspace_id !== workspace || result.personal_id !== personal) {
@@ -153,7 +171,9 @@ export function TeamAgentLimits({ target, close }: { target: TeamRemovalTarget; 
     setStage("saving");
     setError(undefined);
     try {
-      await call("devices.limit_team_agents", { personal_id: personal, revision: review.revision, limits });
+      if (personal === undefined) await call("team_access.limit", { revision: review.revision, limits });
+      else
+        await call("devices.limit_team_agents", { personal_id: personal, revision: review.revision, limits });
       setStage("done");
     } catch (cause) {
       setError(asError(cause).code);
@@ -167,7 +187,13 @@ export function TeamAgentLimits({ target, close }: { target: TeamRemovalTarget; 
   return (
     <Dialog
       open
-      title={t("Review agent access for {name}", { name: review?.member_name ?? target.name })}
+      title={
+        delegated && !review
+          ? t("Review teammate access")
+          : t("Review agent access for {name}", {
+              name: review?.member_name ?? (delegated ? "" : target.name),
+            })
+      }
       onOpenChange={(open) => !open && !saving && close()}
       actions={
         <>
@@ -194,9 +220,13 @@ export function TeamAgentLimits({ target, close }: { target: TeamRemovalTarget; 
           <p role="alert" className="text-fail">
             {retry
               ? t("Chausar did not receive a reply. You can try this same change again.")
-              : error === "conflict"
-                ? t("Team access changed. Review the current devices and invitations.")
-                : t("Could not check agent access. Review again to continue.")}
+              : delegated
+                ? t(
+                    "Review access again. The other teammate needs a confirmed device and no pending invitations.",
+                  )
+                : error === "conflict"
+                  ? t("Team access changed. Review the current devices and invitations.")
+                  : t("Could not check agent access. Review again to continue.")}
           </p>
         )}
         {!review && !error && <p role="status">{t("Checking team access…")}</p>}

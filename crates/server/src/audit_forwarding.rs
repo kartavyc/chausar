@@ -207,6 +207,8 @@ fn next_event(c: &Connection, after: i64, through: i64) -> Result<Option<(i64, S
                WHEN 'devices.custom_roles_changed' THEN 'device.roles_changed'
                WHEN 'devices.directory' THEN 'directory.changed'
                WHEN 'devices.team_created' THEN 'team.created'
+               WHEN 'devices.team_admin_granted' THEN 'device.access_changed'
+               WHEN 'devices.team_admin_ended' THEN 'device.access_changed'
                WHEN 'account.updated' THEN 'account.settings_changed'
                WHEN 'account_sessions.updated' THEN 'account.settings_changed'
              END

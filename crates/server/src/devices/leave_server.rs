@@ -87,7 +87,8 @@ fn plan(c: &Ctx, db: &Connection, now: i64) -> Result<Plan> {
     let mut q = db.prepare(
         "SELECT d.id,d.handoff_revision,d.agent_access,s.account_id,s.generation,
                 (SELECT id FROM team_name_offers WHERE device_id=d.id AND state='pending'),
-                (SELECT id FROM team_name_grants WHERE device_id=d.id)
+                (SELECT id FROM team_name_grants WHERE device_id=d.id),
+                (SELECT revision FROM device_team_admins WHERE device_id=d.id)
          FROM devices d LEFT JOIN account_sessions s ON s.device=d.id
          WHERE d.revoked_at IS NULL AND d.role IN ('member','viewer') AND d.platform IS NOT ?4
            AND d.id!='host' AND (d.id=?1 OR (d.team_room=?2 AND d.scim_user IS NULL)
@@ -108,6 +109,7 @@ fn plan(c: &Ctx, db: &Connection, now: i64) -> Result<Plan> {
             row.get::<_, Option<String>>(4)?,
             row.get::<_, Option<String>>(5)?,
             row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
             assignments,
         ));
         for key in client_keys.query_map([&id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {

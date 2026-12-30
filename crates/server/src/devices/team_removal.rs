@@ -105,7 +105,8 @@ fn plan(db: &Connection, ws: &str, personal: &str, now: i64) -> Result<RemovalPl
     let mut remaining = Vec::new();
     let mut device_revisions = Vec::new();
     let mut devices = db.prepare(
-        "SELECT id,name,role,platform,created_at,workspaces,handoff_revision,scim_user
+        "SELECT id,name,role,platform,created_at,workspaces,handoff_revision,scim_user,
+                 (SELECT revision FROM device_team_admins WHERE device_id=devices.id)
          FROM devices WHERE team_room=? AND revoked_at IS NULL AND role!='owner' ORDER BY id",
     )?;
     let mut rows = devices.query([personal])?;
@@ -122,7 +123,7 @@ fn plan(db: &Connection, ws: &str, personal: &str, now: i64) -> Result<RemovalPl
         }
         rooms.retain(|id| id != ws);
         remaining.push(rooms);
-        device_revisions.push(row.get::<_, i64>("handoff_revision")?);
+        device_revisions.push((row.get::<_, i64>("handoff_revision")?, row.get::<_, Option<String>>(8)?));
         review.devices.push(ReviewedDevice {
             id: row.get("id")?,
             name: row.get("name")?,

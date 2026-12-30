@@ -165,6 +165,13 @@ pub(super) fn changed_with_limit(
     {
         end_work(tx, id, ws)?;
     }
+    if granted.is_some()
+        && tx
+            .prepare_cached("SELECT 1 FROM device_team_admins WHERE shared_id=? AND device_id=?")?
+            .exists([ws, id])?
+    {
+        super::team_admin::end(tx, id)?;
+    }
     super::invites::cancel_sponsored(tx, id)?;
     history::record(history::agents(tx, c, id, ws, prior, granted.as_ref(), limit));
     tx.emit(NewEvent {

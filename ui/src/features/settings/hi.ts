@@ -1,3 +1,4 @@
+import { teamAdminHi } from "./team-admin-hi";
 import { googleAppsHi } from "./google-apps-hi";
 import { aiRecipientsHi } from "./ai-recipients-hi";
 import { workspacePauseHi } from "./workspace-pause-hi";
@@ -20,6 +21,7 @@ export const hi = {
   ...aiRecipientsHi,
   ...serverProvisioningHi,
   ...workspacePauseHi,
+  ...teamAdminHi,
   ...teamAuditHi,
   ...teamOwnerAccessHi,
   ...teamAgentLimitsHi,
@@ -309,8 +311,8 @@ export const hi = {
   "{name} · {after} (previously {before})": "{name} · {after} (पहले {before})",
   "Access to future agents was restored.": "बाद में जुड़ने वाले एजेंटों की पहुँच फिर से दी गई।",
   "Agents added later would be hidden.": "बाद में जोड़े जाने वाले एजेंट छिपे रहेंगे।",
-  "The owner set limits that apply even if a role allows more.":
-    "मालिक ने ऐसी सीमाएँ लगाईं जो भूमिका में ज़्यादा अनुमति मिलने पर भी लागू रहेंगी।",
+  "This change set limits that apply even if a role allows more.":
+    "इस बदलाव ने ऐसी सीमाएँ लगाईं जो भूमिका में ज़्यादा अनुमति मिलने पर भी लागू रहेंगी।",
   "The owner removed this device’s extra limits.": "मालिक ने इस डिवाइस की अतिरिक्त सीमाएँ हटा दीं।",
   "Access to existing agents stayed the same.": "मौजूदा एजेंटों की पहुँच में कोई बदलाव नहीं हुआ।",
   "Type of change": "बदलाव का प्रकार",

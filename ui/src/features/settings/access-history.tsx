@@ -66,7 +66,7 @@ function agentDetails(item: AccessChange) {
   if (change.device_limit && change.new_agents_included == null) {
     lines.push(
       change.device_limit === "set"
-        ? t("The owner set limits that apply even if a role allows more.")
+        ? t("This change set limits that apply even if a role allows more.")
         : t("The owner removed this device’s extra limits."),
     );
   }
@@ -82,25 +82,7 @@ function History({ close }: { close: () => void }) {
     refetchOnMount: "always",
     gcTime: 0,
   });
-  const kinds = new Map([
-    ["joined", t("Device joined")],
-    ["role", t("Role changed")],
-    ["workspaces", t("Workspace access changed")],
-    ["agents", t("Agent access changed")],
-    ["confirmed", t("Team member confirmed")],
-    ["left", t("Signed out")],
-    ["left_server", t("Left server")],
-    ["removed", t("Access removed")],
-    ["chrome", t("Chrome access ended")],
-    ["directory_added", t("Directory connected")],
-    ["directory_removed", t("Directory disconnected")],
-    ["directory_rotated", t("Directory token replaced")],
-    ["directory_invited", t("Directory pairing code issued")],
-    ["directory_active", t("Directory member enabled")],
-    ["directory_inactive", t("Directory member disabled")],
-    ["directory_deleted", t("Directory member deleted")],
-    ["directory_revoked", t("Directory device signed out")],
-  ]);
+  const kinds = historyKinds();
   const term = search.trim().toLocaleLowerCase();
   return (
     <Dialog open onOpenChange={(open) => !open && close()} title={t("Access history")} width="lg">
@@ -131,6 +113,30 @@ function History({ close }: { close: () => void }) {
   );
 }
 
+export function historyKinds() {
+  return new Map([
+    ["admin_granted", t("Team admin access granted")],
+    ["admin_ended", t("Team admin access ended")],
+    ["joined", t("Device joined")],
+    ["role", t("Role changed")],
+    ["workspaces", t("Workspace access changed")],
+    ["agents", t("Agent access changed")],
+    ["confirmed", t("Team member confirmed")],
+    ["left", t("Signed out")],
+    ["left_server", t("Left server")],
+    ["removed", t("Access removed")],
+    ["chrome", t("Chrome access ended")],
+    ["directory_added", t("Directory connected")],
+    ["directory_removed", t("Directory disconnected")],
+    ["directory_rotated", t("Directory token replaced")],
+    ["directory_invited", t("Directory pairing code issued")],
+    ["directory_active", t("Directory member enabled")],
+    ["directory_inactive", t("Directory member disabled")],
+    ["directory_deleted", t("Directory member deleted")],
+    ["directory_revoked", t("Directory device signed out")],
+  ]);
+}
+
 export function HistoryEntries({
   changes,
   kinds,
@@ -156,6 +162,7 @@ export function HistoryEntries({
     const by =
       item.changed_by ??
       ([
+        "admin_ended",
         "joined",
         "left_server",
         "chrome",

@@ -6,7 +6,7 @@ use crate::devices::{
     agent_access::{self, Access, Levels},
     chrome, hash,
     history::DeviceLimitChange,
-    teams,
+    team_admin, teams,
 };
 use chausar_kernel::people::agents::AgentLevel;
 use chausar_kernel::rusqlite::{Connection, OptionalExtension, params};
@@ -174,7 +174,11 @@ fn review(db: &Connection, ws: &str, personal: &str, now: i64, by: &str) -> Resu
 
 fn apply(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents) -> Result<Vec<String>> {
     let by = reviewer(c, tx, tx.now)?;
-    let receipt = hash(&serde_json::to_string(&(LIMITED, &by, ws, &i.personal_id, &i.revision, &i.limits))?);
+    apply_reviewed(c, tx, ws, i, &by)
+}
+
+fn apply_reviewed(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents, by: &str) -> Result<Vec<String>> {
+    let receipt = hash(&serde_json::to_string(&(LIMITED, by, ws, &i.personal_id, &i.revision, &i.limits))?);
     if tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM events WHERE topic='devices' AND kind=? AND entity_id=?)",
         params![LIMITED, receipt],
@@ -182,8 +186,9 @@ fn apply(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents) -> Result<Vec<String>>
     )? {
         return Ok(vec![]);
     }
-    let current = review(tx, ws, &i.personal_id, tx.now, &by)?;
-    if current.revision != i.revision
+    let current = review(tx, ws, &i.personal_id, tx.now, by)?;
+    if (!matches!(c.actor, chausar_kernel::Actor::Owner) && !current.invites.is_empty())
+        || current.revision != i.revision
         || i.limits.len() != current.agents.len()
         || current.agents.iter().any(|a| i.limits.get(&a.id).is_none_or(|level| *level > a.maximum))
     {
@@ -227,7 +232,108 @@ fn apply(c: &Ctx, tx: &Tx, ws: &str, i: &LimitTeamAgents) -> Result<Vec<String>>
     Ok(affected)
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReviewDelegatedAccess {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct LimitDelegatedAccess {
+    revision: String,
+    limits: Levels,
+}
+
+// Keep owner-only fields out of the delegated contract, including fields added later.
+#[derive(Serialize, JsonSchema)]
+struct DelegatedAgentReview {
+    revision: String,
+    workspace_id: String,
+    workspace_name: String,
+    member_name: String,
+    agents: Vec<TeamAgentChoice>,
+    devices: Vec<DelegatedAgentDevice>,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct DelegatedAgentDevice {
+    device: TeamDeviceLabel,
+    roles: Vec<String>,
+    levels: Levels,
+    includes_future: bool,
+    fixed: bool,
+}
+
+#[derive(Serialize, JsonSchema)]
+struct TeamDeviceLabel {
+    /// Short display suffix. Never accepted as a target.
+    id: String,
+    name: String,
+    role: Role,
+    created_at: i64,
+}
+
+fn shared_only(review: TeamAgentReview) -> Result<DelegatedAgentReview> {
+    // An owner has to resolve outstanding invitations before a delegate can act.
+    if !review.invites.is_empty() {
+        return Err(stale());
+    }
+    let mut devices = Vec::new();
+    for d in review.devices {
+        let id = d.device.id;
+        devices.push(DelegatedAgentDevice {
+            device: TeamDeviceLabel {
+                id: id.get(id.len().saturating_sub(6)..).ok_or_else(stale)?.to_owned(),
+                name: review.member_name.clone(),
+                role: d.device.role,
+                created_at: d.device.created_at,
+            },
+            roles: d.roles,
+            levels: d.levels,
+            includes_future: d.includes_future,
+            fixed: d.fixed,
+        });
+    }
+    Ok(DelegatedAgentReview {
+        revision: review.revision,
+        workspace_id: review.workspace_id,
+        workspace_name: review.workspace_name,
+        member_name: review.member_name,
+        agents: review.agents,
+        devices,
+    })
+}
+
 pub(super) fn register(s: &mut Setup, sessions: Arc<Sessions>) {
+    s.ops.add(
+        Op::read("team_access.review", "Review a teammate's agent access").ui_only().owner_only(),
+        |c: Ctx, _: ReviewDelegatedAccess| async move {
+            let ws = c.workspace()?;
+            c.read(|db| {
+                let db = db.unchecked_transaction()?;
+                let (by, personal) = team_admin::delegation(&c, &db)?;
+                shared_only(review(&db, ws, &personal, c.k.now(), &by)?)
+            })
+        },
+    );
+    let delegated = sessions.clone();
+    s.ops.add(
+        Op::new(Effect::Admin, "team_access.limit", "Limit a teammate's agent access").ui_only(),
+        move |c: Ctx, i: LimitDelegatedAccess| {
+            let sessions = delegated.clone();
+            async move {
+                let ws = c.workspace()?;
+                let affected = c.write(|tx| {
+                    let (by, personal_id) = team_admin::delegation(&c, tx)?;
+                    let change = LimitTeamAgents { personal_id, revision: i.revision, limits: i.limits };
+                    apply_reviewed(&c, tx, ws, &change, &by)
+                })?;
+                for id in affected {
+                    sessions.drop_device(&id);
+                }
+                Ok(DONE)
+            }
+        },
+    );
     let live = sessions.clone();
     s.ops.add(
         Op::read("devices.review_team_agents", "Review a teammate's agent access").ui_only().owner_only(),

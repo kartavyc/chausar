@@ -107,6 +107,13 @@ const parts = [
     owner: true,
   },
   {
+    id: "team-admin",
+    group: "access",
+    title: "Team admin",
+    words: "team admin delegate access history agent limits टीम एडमिन पहुँच इतिहास",
+    needs: ["team_access.history" as OpName],
+  },
+  {
     id: "team-audit",
     group: "access",
     title: "Team audit log",

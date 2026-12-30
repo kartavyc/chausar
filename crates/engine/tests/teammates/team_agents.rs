@@ -427,3 +427,6 @@ async fn history_follows_saved_agent_levels_through_role_changes_and_workspace_r
     assert_eq!(history().await.unwrap(), restored);
     k.shutdown().await;
 }
+
+#[path = "team_admin.rs"]
+mod team_admin;

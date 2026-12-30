@@ -26,6 +26,7 @@ pub(crate) mod scim;
 mod sign_out;
 pub(crate) mod task_people;
 pub(crate) mod team_access;
+mod team_admin;
 mod team_removal;
 pub(crate) mod teams;
 
@@ -386,6 +387,7 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
     agent_access::register(s, sessions.clone());
     custom_roles::register(s, sessions.clone());
     history::register(s);
+    team_admin::register(s, sessions.clone());
     scim::register(s, sessions.clone());
     chrome::register(s, sessions.clone());
     leave_server::register(s, sessions.clone());
@@ -498,22 +500,33 @@ pub fn register(s: &mut Setup, sessions: Arc<Sessions>, reach: Arc<Reach>) {
             Ok(list)
         }
     });
-    o.add(
-        Op::new(Effect::Admin, "devices.rename", "Rename a device").ui_only(),
-        |c: Ctx, i: Rename| async move {
+    let rename_sessions = sessions.clone();
+    o.add(Op::new(Effect::Admin, "devices.rename", "Rename a device").ui_only(), move |c: Ctx, i: Rename| {
+        let sessions = rename_sessions.clone();
+        async move {
             owner_only(&c)?;
             let name = i.name.trim();
             if name.is_empty() || name.len() > 80 {
                 return Err(Error::invalid("Give the device a name of up to 80 characters."));
             }
-            let n =
-                c.write(|tx| Ok(tx.execute("UPDATE devices SET name=? WHERE id=?", params![name, i.id])?))?;
-            if n == 0 {
-                return Err(Error::not_found("device", &i.id));
+            let ended = c.write(|tx| {
+                let old: String = tx
+                    .query_row("SELECT name FROM devices WHERE id=?", [&i.id], |r| r.get(0))
+                    .optional()?
+                    .ok_or_else(|| Error::not_found("device", &i.id))?;
+                if old == name {
+                    return Ok(false);
+                }
+                let ended = team_admin::end(tx, &i.id)?;
+                tx.execute("UPDATE devices SET name=? WHERE id=?", params![name, i.id])?;
+                Ok(ended)
+            })?;
+            if ended {
+                sessions.drop_device(&i.id);
             }
             Ok(DONE)
-        },
-    );
+        }
+    });
     let s3 = sessions.clone();
     o.add(
         Op::new(Effect::Admin, "devices.set_role", "Change what a device may do").ui_only(),

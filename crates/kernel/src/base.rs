@@ -860,7 +860,11 @@ pub(crate) fn register(s: &mut Setup) {
         let may = (role != Role::Owner).then(|| {
             c.k.ops()
                 .iter()
-                .filter(|o| role.may_call(o) && !refused(o) && !closed(o))
+                .filter(|o| {
+                    (role.may_call(o) || c.delegated_team_access(o, o.spec.effect))
+                        && !refused(o)
+                        && !closed(o)
+                })
                 .map(|o| o.spec.name.clone())
                 .collect()
         });

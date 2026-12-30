@@ -1,5 +1,6 @@
 //! Only the owner can read the server's access history. Snapshot names here, never
 //! in shared event payloads, so renames and removals don't rewrite past changes.
+mod team;
 use super::agent_access;
 use chausar_kernel::kernel::OwnerDevices;
 use chausar_kernel::people::agents::{AgentLevel, AgentScope};
@@ -7,8 +8,9 @@ use chausar_kernel::rusqlite::{OptionalExtension, params};
 use chausar_kernel::{Actor, Code, Ctx, Empty, Error, Op, Result, Role, Setup, Tx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+pub(super) use team::admin;
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 struct AccessScope {
     role: Role,
     /// For agent edits, only the affected workspace. Otherwise None means every workspace.
@@ -18,7 +20,7 @@ struct AccessScope {
     agent_changes: Option<AgentAccessChanges>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 struct AgentAccessChanges {
     levels: Vec<AgentLevelChange>,
     /// Present only if access to agents created later changed.
@@ -27,21 +29,21 @@ struct AgentAccessChanges {
     device_limit: Option<DeviceLimitChange>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum DeviceLimitChange {
     Set,
     Removed,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 struct AgentLevelChange {
     name: String,
     before: AgentLevel,
     after: AgentLevel,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 struct AccessChange {
     seq: i64,
     at: i64,
@@ -53,6 +55,8 @@ struct AccessChange {
 }
 
 struct Grant {
+    id: String,
+    personal: Option<String>,
     name: String,
     role: Role,
     rooms: Option<String>,
@@ -60,9 +64,19 @@ struct Grant {
 
 fn grant(tx: &Tx, id: &str) -> Result<Option<Grant>> {
     Ok(tx
-        .query_row("SELECT name,role,workspaces FROM devices WHERE id=? AND revoked_at IS NULL", [id], |r| {
-            Ok(Grant { name: r.get(0)?, role: chausar_kernel::enum_col(r, "role")?, rooms: r.get(2)? })
-        })
+        .query_row(
+            "SELECT name,role,workspaces,team_room FROM devices WHERE id=? AND revoked_at IS NULL",
+            [id],
+            |r| {
+                Ok(Grant {
+                    id: id.to_string(),
+                    personal: r.get(3)?,
+                    name: r.get(0)?,
+                    role: chausar_kernel::enum_col(r, "role")?,
+                    rooms: r.get(2)?,
+                })
+            },
+        )
         .optional()?)
 }
 
@@ -130,6 +144,7 @@ pub(crate) fn changed(tx: &Tx, c: &Ctx, id: &str, prior: Option<BeforeChange>) -
     } else {
         return Ok(());
     };
+    super::team_admin::end(tx, id)?;
     for (ws, before) in assignments {
         record(agent_access::scope(tx, id, &ws).and_then(|after| {
             agent_edit(tx, c, id, &ws, (old.role, before.as_ref()), (&new, after.as_ref()), None)
@@ -199,14 +214,11 @@ fn agent_edit(
         tx.query_row("SELECT substr(name,1,200) FROM workspaces WHERE id=?", [ws], |r| r.get(0))?;
     let scope = |role, agent_changes| AccessScope { role, rooms: Some(vec![room.clone()]), agent_changes };
     let changes = AgentAccessChanges { levels, new_agents_included, device_limit };
-    insert(
-        tx,
-        "agents",
-        &device,
-        c.authenticated_device(),
-        Some(scope(old_role, None)),
-        Some(scope(now.role, Some(changes))),
-    )
+    let after = scope(now.role, Some(changes));
+    if let Some(team) = now.team(tx)? {
+        record(team.levels(tx, c, id, ws, old_role, &after));
+    }
+    insert(tx, "agents", &device, c.authenticated_device(), Some(scope(old_role, None)), Some(after))
 }
 
 fn distinguish(name: &str, id: &str) -> String {
@@ -224,8 +236,15 @@ pub(super) fn joined(tx: &Tx, id: &str) -> Result<()> {
 }
 
 pub(super) fn removed(tx: &Tx, id: &str, by: Option<&str>, kind: &str) -> Result<()> {
-    let old = tx.query_row("SELECT name,role,workspaces FROM devices WHERE id=?", [id], |r| {
-        Ok(Grant { name: r.get(0)?, role: chausar_kernel::enum_col(r, "role")?, rooms: r.get(2)? })
+    super::team_admin::end(tx, id)?;
+    let old = tx.query_row("SELECT name,role,workspaces,team_room FROM devices WHERE id=?", [id], |r| {
+        Ok(Grant {
+            id: id.to_string(),
+            personal: r.get(3)?,
+            name: r.get(0)?,
+            role: chausar_kernel::enum_col(r, "role")?,
+            rooms: r.get(2)?,
+        })
     })?;
     add(tx, kind, &old.name, by, Some(&old), None)
 }
@@ -249,6 +268,7 @@ fn add(
     prior: Option<&Grant>,
     granted: Option<&Grant>,
 ) -> Result<()> {
+    record(team::membership(tx, kind, prior, granted));
     let before = prior.map(|g| g.scope(tx)).transpose()?;
     let after = granted.map(|g| g.scope(tx)).transpose()?;
     insert(tx, kind, name, by, before, after)
@@ -287,6 +307,7 @@ pub(crate) fn record(result: Result<()>) {
 }
 
 pub(super) fn register(s: &mut Setup) {
+    team::register(s);
     s.ops.add(
         Op::read("devices.history", "Review changes to device access").ui_only().owner_only(),
         |c: Ctx, _: Empty| async move {

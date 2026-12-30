@@ -40,6 +40,10 @@ pub struct OwnerDevice {
 }
 pub struct OwnerDevices(pub fn(&Connection, &str) -> Result<Option<OwnerDevice>>);
 
+/// Installed by the server. A confirmed device may hold one additional workspace grant.
+/// The handler rechecks it in the snapshot or transaction that actually uses it.
+pub struct TeamAdmin(pub fn(&Ctx) -> bool);
+
 /// An opaque handle for an uninterrupted grant in one workspace. Personal
 /// rooms, pairing information and device ids stay with the server.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -1498,6 +1502,20 @@ impl Ctx {
             _ => Ok(()),
         }
     }
+    // This exception belongs to a live grant, never to the member role or to a dynamic tool.
+    pub(crate) fn delegated_team_access(&self, op: &crate::op::Operation, effect: Effect) -> bool {
+        !op.spec.agent
+            && effect == op.spec.effect
+            && matches!(
+                (op.spec.name.as_str(), effect),
+                ("team_access.history" | "team_access.review", Effect::Read)
+                    | ("team_access.limit", Effect::Admin)
+            )
+            && matches!(&self.actor, Actor::Person { device_id, role: Role::Member }
+                if self.authenticated_device() == Some(device_id))
+            && self.k.ext::<TeamAdmin>().is_some_and(|check| (check.0)(self))
+    }
+
     async fn call_with(&self, name: &str, mut input: Value, yes: Option<&str>) -> Result<Value> {
         crate::saved_signins::check_indirect(name, &input)?;
         self.awake()?;
@@ -1520,7 +1538,7 @@ impl Ctx {
             };
             // What is kept for the owner stays so, whatever the input.
             let allowed = |effect| match self.k.ops().get(name) {
-                Some(o) => role.may_call_with_effect(o, effect),
+                Some(o) => role.may_call_with_effect(o, effect) || self.delegated_team_access(o, effect),
                 None => role.allows(effect),
             };
             refused(allowed(spec.effect))?;

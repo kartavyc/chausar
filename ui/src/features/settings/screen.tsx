@@ -33,6 +33,7 @@ import { useSettingsAccess } from "./target";
 import { BrowserVault } from "./browser-vault";
 import { useBrowserVaultAccess } from "./browser-vault-access";
 import { BrowserLanguage } from "./browser-language";
+import { TeamAdmin } from "./team-admin";
 import { TeamAudit } from "./team-audit";
 import { TeamIntegrationPolicy } from "./team-integration-policy";
 import { IntegrationInventory } from "./integration-inventory";
@@ -53,6 +54,7 @@ const bodies: Record<Section, ComponentType> = {
   vault: BrowserVault,
   devices: Devices,
   "team-integration-policy": TeamIntegrationPolicy,
+  "team-admin": TeamAdmin,
   "team-audit": TeamAudit,
   routines: RoutineSettings,
   "calendar-reminders": CalendarReminderSettings,

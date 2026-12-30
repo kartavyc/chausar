@@ -4,6 +4,7 @@ import { useAction, useHas, useOperations, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Time, confirm, useNow } from "@/kit";
 import { useOwner } from "@/shell/role";
+import { Link } from "@/shell/router";
 import { ChangeWorkspaces } from "./device-workspaces";
 import { TeamAgentLimits } from "./team-agent-limits";
 import { TeamOwnerAccess } from "./team-owner-access";
@@ -48,6 +49,15 @@ export function TeamAccess({ teams, workspaces, devices, pending, add }: Props) 
           "Owners can read all chats. Give an extra device only to the same person. It can read their earlier work.",
         )}
       </p>
+      {owner &&
+        operations?.has("devices.review_team_admin") &&
+        teams.some((team) => team.shared_id === workspace.id) && (
+          <p>
+            <Link className="text-sm underline" to="/settings/team-admin">
+              {t("Team admin")}
+            </Link>
+          </p>
+        )}
       {owner && ownerAccessSupported && <TeamOwnerAccess />}
       {teams.flatMap((team) =>
         (
