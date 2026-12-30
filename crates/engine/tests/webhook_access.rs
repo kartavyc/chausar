@@ -108,6 +108,29 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn an_owner_run_without_a_message_cannot_propose_a_webhook_edit() {
+    let f = Fixture::new().await;
+    let list = || call(&f.owner, "routines.webhooks", json!({}));
+    let before = list().await;
+    let mut edit = before[0]["draft"].clone();
+    edit["only"] = json!([]);
+    let op = "routines.webhook_draft";
+    // The fixture's active root chat belongs to the owner but has no message.
+    // Even an owner-started ask with an open direct chat is unattended.
+    let ask = Fixture::run(&f.owner, id(&f.sender), RunKind::Ask, Actor::Owner).await;
+    for actor in [&f.agent, &ask] {
+        assert_eq!(actor.tool(op).await.unwrap_err().code, Code::NotFound);
+        for (name, input) in [(op, edit.clone()), ("tools.call", json!({"name":op,"input":edit}))] {
+            let error = actor.call(name, input).await.unwrap_err();
+            assert_eq!(error.code, Code::InvalidInput);
+            assert!(error.message.contains("direct chat"));
+        }
+    }
+    assert_eq!(list().await, before);
+    assert_eq!(f.runs(), 0);
+}
+
+#[tokio::test]
 async fn exact_owner_grant_allows_one_scoped_send_per_delivery_id() {
     let f = Fixture::new().await;
     let review = f.review().await;

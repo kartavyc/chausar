@@ -105,6 +105,25 @@ function SavedRoutine({ output }: { output: unknown }) {
   );
 }
 
+function eventReview(output: unknown) {
+  const value = readOutput(output).pieces[0]?.value;
+  // A long reply can be cut off. Only read its fixed opening fields,
+  // never IDs or revisions in the instructions or event values.
+  if (typeof value === "string") {
+    const match =
+      /^\s*\{\s*"id"\s*:\s*"(wfl_[a-f0-9]{32})"\s*,\s*"draft"\s*:\s*\{\s*"id"\s*:\s*"\1"\s*,\s*"revision"\s*:\s*(\d+)\s*,/.exec(
+        value,
+      );
+    return match ? "&event=" + match[1] + "&proposal=" + match[2] : "";
+  }
+  if (!value || typeof value !== "object" || !("id" in value) || !("draft" in value)) return "";
+  const { id, draft } = value;
+  if (typeof id !== "string" || !/^wfl_[a-zA-Z0-9_-]+$/.test(id)) return "";
+  return draft && typeof draft === "object" && "revision" in draft && Number.isSafeInteger(draft.revision)
+    ? "&event=" + id + "&proposal=" + draft.revision
+    : "";
+}
+
 export function Steps({
   steps,
   source,
@@ -136,16 +155,7 @@ export function Steps({
           .filter((s) => s.type === "tool" && s.state === "done" && s.name === "routines.webhook_draft")
           .map((s, n) => {
             if (s.type !== "tool") return null;
-            const out = readOutput(s.output).pieces[0]?.value;
-            // A large tool reply may be shortened before its closing brace. Only the
-            // fixed first field of this tool's result can supply a navigation target.
-            const id =
-              out && typeof out === "object" && "id" in out
-                ? out.id
-                : typeof out === "string"
-                  ? /^\s*\{\s*"id"\s*:\s*"(wfl_[a-f0-9]{32})"/.exec(out)?.[1]
-                  : null;
-            const suffix = typeof id === "string" && /^wfl_[a-zA-Z0-9_-]+$/.test(id) ? "&event=" + id : "";
+            const suffix = eventReview(s.output);
             return (
               <Button key={n} className="mb-2" size="sm" onClick={() => go("/routines?show=apps" + suffix)}>
                 {suffix ? t("Review event routine") : t("Open event routines")}

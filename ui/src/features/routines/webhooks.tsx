@@ -153,6 +153,29 @@ function Setup({
         : "Authorization: Bearer …";
   const example = hookExample(d.only ?? [], d.check);
   const live = row.enabled && !row.unpublished;
+  const [proposal, setProposal] = useQueryValue("proposal");
+  // The parent remounts this review when the definition changes. Getting a
+  // secret or publishing advances the revision without changing the draft.
+  const [openedRevision] = useState(d.revision);
+  if (proposal && proposal !== String(openedRevision)) {
+    return (
+      <Dialog
+        open
+        title={t("This routine has changed")}
+        onOpenChange={(open) => !open && onClose()}
+        actions={
+          <>
+            <Button onClick={onClose}>{t("Close")}</Button>
+            <Button kind="primary" onClick={() => setProposal(String(openedRevision))}>
+              {t("Review latest draft")}
+            </Button>
+          </>
+        }
+      >
+        {t("The draft in this message is out of date. Check the latest changes before publishing.")}
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       open
@@ -208,6 +231,9 @@ function Setup({
             </span>
           )}
         </div>
+        {row.enabled && row.unpublished && (
+          <p className="text-sm">{t("The current version keeps running until you publish this change.")}</p>
+        )}
         <div className="rounded-xl border border-line p-4">
           <div className="flex items-center gap-2 text-sm font-medium">
             <Webhook size={15} />
@@ -298,6 +324,11 @@ export function WebRoutines() {
   const list = useOp("routines.webhooks", {}, { topics: ["workflows", "workflow_runs"] });
   const names = useNames();
   const [selected, setSelected] = useQueryValue("event");
+  const [, setProposal] = useQueryValue("proposal");
+  const select = (id: string | null) => {
+    setProposal(null);
+    setSelected(id);
+  };
   const [editing, setEditing] = useState<WebRoutine | null>();
   const item = list.data?.find((w) => w.id === selected);
   const add = owner ? (
@@ -329,7 +360,7 @@ export function WebRoutines() {
                     t("Matching event"),
                   names.agent(w.draft.agent_id),
                 ].join(" · ")}
-                onOpen={() => setSelected(w.id)}
+                onOpen={() => select(w.id)}
                 meta={
                   <Status tone={w.enabled ? "done" : "quiet"}>
                     {w.enabled ? (w.unpublished ? t("Earlier version is live") : listening()) : t("Off")}
@@ -350,15 +381,15 @@ export function WebRoutines() {
           onSaved={(r) => {
             setEditing(undefined);
             void list.refetch();
-            setSelected(r.id);
+            select(r.id);
           }}
         />
       ) : (
         item && (
           <Setup
-            key={item.id + ":" + item.version}
+            key={item.id + ":" + item.hash}
             row={item}
-            onClose={() => setSelected(null)}
+            onClose={() => select(null)}
             edit={() => setEditing(item)}
             refresh={() => void list.refetch()}
           />

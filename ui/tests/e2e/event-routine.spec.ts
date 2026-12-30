@@ -1,4 +1,5 @@
-import type { Agent, Conversation, WebRoutine } from "../../src/contracts";
+import type { Agent, Conversation, WebRoutine, WorkflowRunsPage } from "../../src/contracts";
+import { outside } from "./research-models";
 import { test, expect } from "./fixtures";
 
 // A trace would capture the one-time response, including on a failed assertion.
@@ -138,15 +139,21 @@ test("an event starts one run only after review, through the right filters and c
   }
 });
 
-test("a direct chat can draft a routine with a review button but never sees a secret or turns it on", async ({
+test("a direct chat edits a live filter only after review, including across restart", async ({
   app,
   page,
 }, info) => {
+  test.setTimeout(60000);
   const ws = await app.workspace("Website");
+  const restart = async () => {
+    await page.goto("about:blank");
+    await app.kill();
+    await app.restart();
+  };
   const agents = (await app.call("agents.list", {}, ws)) as Agent[];
   const input = {
     agent_id: agents[0]!.id,
-    title: "Review a new lead",
+    title: "Review website activity",
     prompt: "Write a brief.",
     only: [{ path: "type", equals: "lead" }],
   };
@@ -161,11 +168,177 @@ test("a direct chat can draft a routine with a review button but never sees a se
   const { id } = (await app.call("conversations.create", { title: "Enquiries" }, ws)) as Conversation;
   await app.call("messages.send", { conversation_id: id, text: when }, ws);
   await app.open(page, "/chat/" + id, ws);
-  await expect(page.getByRole("button", { name: "Review event routine" })).toBeVisible();
+  const reviews = page.getByRole("button", { name: "Review event routine" });
+  const dialog = page.getByRole("dialog");
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const list = () => app.call("routines.webhooks", {}, ws) as Promise<WebRoutine[]>;
+  await expect(reviews).toHaveCount(1);
   await page.screenshot({ path: info.outputPath("chat.png"), animations: "disabled" });
-  await page.getByRole("button", { name: "Review event routine" }).click();
-  await expect(page.getByRole("dialog")).toContainText(input.title);
-  expect(await app.call("routines.webhooks", {}, ws)).toMatchObject([{ enabled: false, configured: false }]);
+  await reviews.click();
+  await expect(dialog).toContainText(input.title);
+  expect(await list()).toMatchObject([{ enabled: false, configured: false }]);
+  await button("Get secret").click();
+  await expect(button("Hide secret")).toBeVisible();
+  const secret = await dialog
+    .locator("code")
+    .filter({ hasText: /^whsec_/ })
+    .innerText();
+  await button("Hide secret").click();
+  await button("Switch on").click();
+  await expect(button("Pause")).toBeVisible();
+  const live = (await list())[0]!;
+  const runs = async () =>
+    ((await app.call("workflows.runs", { workflow_id: live.id }, ws)) as WorkflowRunsPage).runs;
+  const post = async (type: string, delivery: string) => {
+    const response = await fetch(app.url + live.path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + secret,
+        "idempotency-key": delivery,
+      },
+      body: JSON.stringify({ type }),
+    });
+    return { status: response.status, ...(await response.json()) };
+  };
+
+  // The agent has to look up the current revision. Its first chat result
+  // predates both setup and publication.
+  const change = "Change that website routine to match paid orders only.";
+  const only = [{ path: "type", equals: "order.paid" }];
+  app.ai.turns.push({
+    when: change,
+    steps: [
+      () => ({ tool: { name: "routines.webhooks", input: {} } }),
+      ([out]) => {
+        const row = outside<WebRoutine[]>(out, "routines.webhooks")?.[0];
+        return row
+          ? { tool: { name: "routines.webhook_draft", input: { ...row.draft, only } } }
+          : { text: "Could not find the routine." };
+      },
+      () => ({ text: "Review the new filter." }),
+    ],
+  });
+  await page.goto(app.url + "/chat/" + id);
+  const box = page.getByRole("textbox", { name: /Message Chausar/ });
+  await box.fill(change);
+  await box.press("Enter");
+  await expect(reviews).toHaveCount(2);
+  const rows = await list();
+  const draft = rows[0]!;
+  expect(rows).toMatchObject([
+    {
+      id: live.id,
+      path: live.path,
+      enabled: true,
+      configured: true,
+      unpublished: true,
+      version: live.version + 1,
+      draft: { ...input, only },
+    },
+  ]);
+  const stale = "Try changing it to cancelled orders using the earlier copy.";
+  let refusal: unknown;
+  app.ai.turns.push({
+    when: stale,
+    steps: [
+      () => ({
+        tool: {
+          name: "routines.webhook_draft",
+          input: { ...live.draft, only: [{ path: "type", equals: "order.cancelled" }] },
+        },
+      }),
+      ([out]) => {
+        refusal = out;
+        return { text: "Checked the earlier copy." };
+      },
+    ],
+  });
+  await expect(page.getByText("Review the new filter.", { exact: true })).toBeVisible();
+  await box.fill(stale);
+  await box.press("Enter");
+  await expect(page.getByText("Checked the earlier copy.", { exact: true })).toBeVisible();
+  expect(JSON.stringify(refusal)).toMatch(/changed somewhere else/);
+  await expect(reviews).toHaveCount(2);
+  expect((await list())[0]!.draft).toEqual(draft.draft);
+  await expect(app.call("workflows.publish", { id: live.id, hash: live.hash }, ws)).rejects.toThrow(
+    /changed since/,
+  );
+  await reviews.first().click();
+  await expect(dialog).toContainText("This routine has changed");
+  const olderReview = page.url();
+  await expect(button("Publish changes")).toHaveCount(0);
+  await button("Review latest draft").click();
+  await expect(dialog).toContainText('type = "order.paid"');
+  await restart();
+  await page.goto(app.url + "/chat/" + id);
+  await expect(reviews).toHaveCount(2);
+  await reviews.last().click();
+  await expect(dialog).toContainText("The current version keeps running");
+  await expect(dialog).toContainText('type = "order.paid"');
+  await expect(button("Get secret")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("change.png"), animations: "disabled" });
+  expect(await post("order.paid", "before")).toMatchObject({ filtered: true });
+
+  // Even with a current ID and revision the event's agent cannot prepare its own edit.
+  let unattended: unknown;
+  app.ai.turns.push({
+    when: input.prompt,
+    steps: [
+      () => ({ tool: { name: "routines.webhook_draft", input: { ...draft.draft, only: [] } } }),
+      ([out]) => {
+        unattended = out;
+        return { text: "Finished the brief." };
+      },
+    ],
+  });
+  const prior = await post("lead", "enquiry");
+  expect(prior.status).toBe(202);
+  await expect.poll(runs).toMatchObject([{ id: prior.run_id, version: live.version, state: "done" }]);
+  expect(JSON.stringify(unattended)).toContain("Only the owner can request this from a direct chat.");
+  expect((await list())[0]!.draft).toEqual(draft.draft);
+  app.ai.turns.pop();
+  await button("Publish changes").click();
+  await expect(dialog.getByText("Listening", { exact: true })).toBeVisible();
+  expect(await post("lead", "after")).toMatchObject({ filtered: true });
+  const paid = await post("order.paid", "order-1");
+  expect(paid.status).toBe(202);
+  expect(await post("order.paid", "order-1")).toMatchObject({ duplicate: true });
+  await expect.poll(runs).toMatchObject([
+    { id: paid.run_id, version: draft.version, state: "done" },
+    { id: prior.run_id, version: live.version, state: "done" },
+  ]);
+  await restart();
+  await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+  await page.goto(olderReview);
+  await expect(dialog).toContainText("इस नियमित काम में बदलाव हुआ है");
+  await button("नया मसौदा देखें").click();
+  await expect(dialog).toContainText('type = "order.paid"');
+  expect((await page.content()).includes(secret)).toBe(false);
+  expect(await post("lead", "later")).toMatchObject({ filtered: true });
+  expect(await post("order.paid", "order-1")).toMatchObject({ duplicate: true });
+  expect((await runs()).map((r) => r.id)).toEqual([paid.run_id, prior.run_id]);
+  const another = await post("order.paid", "order-2");
+  expect(another.status).toBe(202);
+  await expect
+    .poll(runs)
+    .toMatchObject([
+      { id: another.run_id, version: draft.version, state: "done" },
+      { id: paid.run_id },
+      { id: prior.run_id },
+    ]);
+  expect(await list()).toMatchObject([
+    { id: live.id, path: live.path, version: draft.version, enabled: true, unpublished: false },
+  ]);
+  for (const read of [
+    await list(),
+    await runs(),
+    await app.call("messages.list", { conversation_id: id }, ws),
+    await app.call("activity.list", {}, ws),
+    app.ai.seen,
+  ]) {
+    expect(JSON.stringify(read).includes(secret)).toBe(false);
+  }
 });
 
 test("the workflow editor retains only the address and discards stale confirmations", async ({

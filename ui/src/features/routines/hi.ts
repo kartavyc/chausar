@@ -234,6 +234,10 @@ export const hi = {
   "Change this routine": "नियमित काम बदलें",
   "Choose an agent.": "एक एजेंट चुनें।",
   "Copy example": "उदाहरण कॉपी करें",
+  "This routine has changed": "इस नियमित काम में बदलाव हुआ है",
+  "Review latest draft": "नया मसौदा देखें",
+  "The draft in this message is out of date. Check the latest changes before publishing.":
+    "इस संदेश का मसौदा अब पुराना है। बदलाव लागू करने से पहले नया मसौदा देख लें।",
   "Earlier version is live": "पिछला संस्करण चालू है",
   "Example request": "अनुरोध का उदाहरण",
   "From apps": "ऐप से",

@@ -6,6 +6,7 @@ use crate::library::{self, Workflow, WorkflowSave};
 use crate::machines::WorkflowState;
 use crate::validate::{Catalog, Severity, validate};
 use crate::{hooks, trigger};
+use chausar_kernel::check_in::PrivateChat;
 use chausar_kernel::rusqlite::Connection;
 use chausar_kernel::{Actor, Ctx, Empty, Error, Ms, Op, Result, Setup};
 use schemars::JsonSchema;
@@ -120,33 +121,49 @@ fn one(c: &Connection, w: &Workflow) -> Result<Option<WebRoutine>> {
     }))
 }
 
-/// A chat can prepare a draft only in an owner's own conversation. Never trust a run ID,
-/// sender or permission supplied in a model argument or an event.
-async fn direct(ctx: &Ctx) -> Result<()> {
+/// The owner can also start work without a message. Verify the original chat
+/// input before asking for approval and again when saving the draft.
+fn direct(ctx: &Ctx, db: &Connection) -> Result<()> {
     if hands::is_owner(&ctx.actor) {
         return Ok(());
     }
-    if let Actor::Agent { run_id, agent_id } = &ctx.actor {
-        let run = ctx.call("runs.get", json!({"id":run_id})).await?;
-        if run["kind"] == "chat"
-            && run["actor"]["kind"] == "owner"
-            && run["root_run_id"].as_str() == Some(run_id.as_str())
-            && run["agent_id"].as_str() == Some(agent_id.as_str())
-            && run["parent_run_id"].is_null()
-            && run["depth"] == 0
-        {
-            return Ok(());
-        }
+    let refused = || Error::invalid("Only the owner can request this from a direct chat.");
+    let Actor::Agent { run_id, agent_id } = &ctx.actor else { return Err(refused()) };
+    let private = ctx.k.ext::<PrivateChat>().ok_or_else(refused)?;
+    let chat = (private.0)(db, ctx.workspace()?, run_id, agent_id)?.ok_or_else(refused)?;
+    let requested = db.prepare_cached(
+        "SELECT 1 FROM runs r JOIN run_inputs i ON i.run_id=r.id
+         JOIN messages m ON m.id=i.ref AND m.workspace_id=r.workspace_id AND m.conversation_id=r.conversation_id
+         JOIN channel_owner_origins o ON o.message_id=m.id
+         WHERE r.id=?1 AND r.conversation_id=?2 AND r.kind='chat' AND r.actor->>'$.kind'='owner'
+           AND r.root_run_id=r.id AND r.depth=0 AND r.parent_run_id IS NULL AND r.task_id IS NULL
+           AND r.state IN ('working','waiting') AND m.sender='owner' AND m.state='complete'
+           AND i.kind='message' AND i.turn IS NOT NULL
+           AND i.id=(SELECT min(id) FROM run_inputs WHERE run_id=r.id)",
+    )?.exists([run_id, &chat])?;
+    if !requested || !chausar_kernel::policy::unrestricted_read(ctx, db, "runs.get")? {
+        return Err(refused());
     }
-    Err(Error::invalid("Only the owner can request this from a direct chat."))
+    Ok(())
+}
+
+// Refuse stale proposals before an approval can be queued. The save also
+// checks this revision under the write lock, including on approval replay.
+fn draft_base(ctx: &Ctx, db: &Connection, i: &WebRoutineDraft) -> Result<Option<Workflow>> {
+    direct(ctx, db)?;
+    match (&i.id, i.revision) {
+        (None, None) => Ok(None),
+        (Some(id), Some(_)) => {
+            let w = library::get(db, ctx.workspace()?, id)?;
+            library::check_revision(&w, i.revision)?;
+            Ok(Some(w))
+        }
+        _ => Err(Error::conflict("Open the latest draft before changing this routine.")),
+    }
 }
 
 async fn draft(ctx: Ctx, i: WebRoutineDraft) -> Result<WebRoutine> {
-    direct(&ctx).await?;
     let ws = ctx.workspace()?;
-    if i.id.is_some() != i.revision.is_some() {
-        return Err(Error::conflict("Open the latest draft before changing this routine."));
-    }
     if i.title.trim().is_empty()
         || i.title.len() > 512
         || i.prompt.trim().is_empty()
@@ -170,8 +187,7 @@ async fn draft(ctx: Ctx, i: WebRoutineDraft) -> Result<WebRoutine> {
     }
     let by = hands::caller(&ctx, Part::Wrote).await;
     ctx.write(|tx| {
-        if let Some(id) = &i.id {
-            let old = library::get(tx, ws, id)?;
+        if let Some(old) = draft_base(&ctx, tx, &i)? {
             let Some(previous) = one(tx, &old)? else {
                 return Err(Error::conflict("This routine now needs the full workflow editor."));
             };
@@ -180,7 +196,7 @@ async fn draft(ctx: Ctx, i: WebRoutineDraft) -> Result<WebRoutine> {
             {
                 return Err(Error::conflict("Open the latest draft before changing this routine."));
             }
-            let saved = library::definition(tx, id, old.version)?;
+            let saved = library::definition(tx, &old.id, old.version)?;
             for n in &mut definition.nodes {
                 if let Some(old) = saved.node(&n.id) {
                     n.position = old.position;
@@ -246,5 +262,14 @@ pub fn register(s: &mut Setup) {
         },
     );
     s.ops.add(Op::write("routines.webhook_draft","Prepare a routine started by another app")
+        .discover_when(|ctx| ctx.read(|db| direct(ctx, db)).is_ok())
+        .ready(|ctx, input| async move {
+            let i = chausar_kernel::op::parse(input)?;
+            ctx.read(|db| draft_base(&ctx, db, &i).map(|_| ()))
+        })
+        .shows_or(|ctx, input| async move {
+            ctx.read(|db| direct(&ctx, db))?;
+            Ok(chausar_kernel::shown::as_written(&input))
+        })
         .describe("On the owner's direct request, create or edit a draft only. Use agents.list for agent_id. Include id and revision from routines.webhooks when editing. Use plain prompt text. Event data is supplied separately. For an event type, use only: [{\"path\":\"type\",\"equals\":\"order.created\"}]. Use dotted object fields or JSON Pointer paths like /items/0/sku. Match text, numbers, booleans or explicit null exactly. Never request a secret or publish it. The owner reviews the draft under Routines."), draft);
 }
