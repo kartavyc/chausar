@@ -30,6 +30,8 @@ import { useMayConnectAI } from "./where";
 type Props = {
   p: Provider;
   step: Next;
+  label?: string;
+  business?: string;
   opener?: RefObject<HTMLButtonElement | null>;
   /** It was chosen and asked, however that went. */
   onSettled: (p: Provider) => void;
@@ -40,7 +42,17 @@ type Props = {
   onClose: () => void;
 };
 
-export function ConnectDialog({ p: given, step, opener, onSettled, onFound, onConnect, onClose }: Props) {
+export function ConnectDialog({
+  p: given,
+  step,
+  label,
+  business,
+  opener,
+  onSettled,
+  onFound,
+  onConnect,
+  onClose,
+}: Props) {
   // The provider may finish elsewhere, in a browser or a terminal. The engine says when it has.
   const live = useOp("providers.list", {}).data?.find((x) => x.id === given.id);
   const p = live ?? given;
@@ -52,11 +64,13 @@ export function ConnectDialog({ p: given, step, opener, onSettled, onFound, onCo
   useEffect(() => {
     if (step !== "sign_in" && ready) done();
   }, [ready, step]);
-  if (step === "key") return <KeyDialog p={p} onSettled={onSettled} onClose={onClose} />;
+  if (step === "key")
+    return <KeyDialog p={p} label={label} business={business} onSettled={onSettled} onClose={onClose} />;
   if (step === "sign_in")
     return (
       <SignInDialog
         p={p}
+        label={label}
         opener={opener}
         ready={ready}
         onFound={onFound}
@@ -92,7 +106,13 @@ const Out = ({ to, children, main }: { to: string; children: string; main?: bool
   </Button>
 );
 
-export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" | "onConnect">) {
+export function KeyDialog({
+  p,
+  label = p.name,
+  business,
+  onSettled,
+  onClose,
+}: Omit<Props, "step" | "onFound" | "onConnect">) {
   // Do not submit a key typed for one account to a replacement shown by a live refresh.
   const identity = JSON.stringify([
     p.id,
@@ -110,7 +130,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
   const field = useRef<HTMLInputElement>(null);
   const [entered, setEntered] = useState(false);
   const [error, failed] = useState<EngineError>();
-  const access = useProviderAccess(p, useMayConnectAI());
+  const access = useProviderAccess(p, useMayConnectAI(), label);
   const pending = access.pending;
   const clear = () => {
     if (field.current) field.current.value = "";
@@ -161,7 +181,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
     return (
       <Dialog
         open
-        title={t("Connect {name}", { name: p.name })}
+        title={t("Connect {name}", { name: label })}
         width="sm"
         onOpenChange={(open) => !open && onClose()}
         actions={<Button onClick={onClose}>{t("Close")}</Button>}
@@ -174,7 +194,7 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
       <Dialog
         open
         onOpenChange={(o) => !o && onClose()}
-        title={t("Connect {name}", { name: p.name })}
+        title={t("Connect {name}", { name: label })}
         width="sm"
         actions={
           <>
@@ -197,6 +217,9 @@ export function KeyDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFou
         }
       >
         <form id="key" onSubmit={submit} className="flex flex-col gap-4">
+          {business && p.custom && (
+            <p className="text-sm wrap-anywhere">{t("Workspace: {name}", { name: business })}</p>
+          )}
           {continuity(p) && (
             <div className="text-sm text-fg2">
               {savedAccount(p) && <p className="font-medium wrap-anywhere">{savedAccount(p)}</p>}
@@ -355,6 +378,7 @@ function ModelDialog({ p, onSettled, onClose }: Omit<Props, "step" | "onFound" |
 
 function SignInDialog({
   p,
+  label = p.name,
   opener,
   ready,
   onFound,
@@ -369,7 +393,7 @@ function SignInDialog({
   const here = /^(localhost|127\.|\[::1\])/.test(new URL(server.url).host);
   const way = here && p.id !== "antigravity" ? "browser" : "code";
   const call = useCall();
-  const access = useProviderAccess(p, useMayConnectAI());
+  const access = useProviderAccess(p, useMayConnectAI(), label);
   const [step, setStep] = useState<SignIn>();
   const [error, setError] = useState<EngineError>();
   const opening = useRef<Promise<SignIn> | null>(null);
@@ -476,7 +500,7 @@ function SignInDialog({
         open
         onOpenChange={(o) => !o && onClose()}
         returnTo={opener}
-        title={t("Sign in to {name}", { name: p.name })}
+        title={t("Sign in to {name}", { name: label })}
         actions={<Button onClick={onClose}>{t("Close")}</Button>}
         width="sm"
       >
@@ -489,7 +513,7 @@ function SignInDialog({
       <Dialog
         open
         onOpenChange={(open) => !open && void close()}
-        title={t("Sign in to {name}", { name: p.name })}
+        title={t("Sign in to {name}", { name: label })}
         width="sm"
         returnTo={opener}
       >
@@ -504,7 +528,7 @@ function SignInDialog({
       open
       onOpenChange={(o) => !o && close()}
       returnTo={opener}
-      title={t("Sign in to {name}", { name: p.name })}
+      title={t("Sign in to {name}", { name: label })}
       about={t("You sign in with its maker. Chausar never sees your password.")}
       width="sm"
       actions={

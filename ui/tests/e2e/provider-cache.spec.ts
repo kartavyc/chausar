@@ -129,6 +129,14 @@ async function openDesktop(page: Page, engine: World, workspace: string, token =
   await page.goto(engine.url + settingsPath);
 }
 
+async function details(page: Page, ...names: string[]) {
+  for (const name of names) {
+    const summary = page.locator("summary").filter({ hasText: " · " + name });
+    await expect(summary).toBeVisible();
+    await summary.press("Enter");
+  }
+}
+
 function choice(page: Page, name: string) {
   return page.getByRole("combobox", { name: `Prompt cache for ${name}`, exact: true });
 }
@@ -155,6 +163,7 @@ test("desktop settings save separate cache choices by workspace and account and 
   page,
 }) => {
   await openDesktop(page, engine, first);
+  await details(page, press.name, proofs.name, claude);
   const selected = choice(page, press.name);
   const other = choice(page, proofs.name);
   const host = choice(page, claude);
@@ -173,6 +182,7 @@ test("desktop settings save separate cache choices by workspace and account and 
   await expect(host).toHaveText(hour);
 
   await switchWorkspace(page, engine, workshop);
+  await details(page, press.name, proofs.name, claude);
   await expect(selected).toHaveText(initial);
   await expect(selected).toHaveAccessibleDescription(/this account in Print workshop/);
   await expect(host).toHaveText(hour);
@@ -183,10 +193,12 @@ test("desktop settings save separate cache choices by workspace and account and 
   await engine.kill();
   await engine.restart();
   await page.reload();
+  await details(page, press.name, proofs.name, claude);
   await expect(selected).toHaveText(omit);
   await expect(other).toHaveText(initial);
   await expect(host).toHaveText(hour);
   await switchWorkspace(page, engine, studio);
+  await details(page, press.name, proofs.name, claude);
   await expect(selected).toHaveText(hour);
   await expect(other).toHaveText(initial);
   await expect(host).toHaveText(hour);
@@ -212,6 +224,8 @@ test("a stale desktop edit is refused and a paired owner can only read the saved
   });
   await openDesktop(stale, engine, first);
   await openDesktop(page, engine, first);
+  await details(page, press.name);
+  await details(stale, press.name);
   const before = await cacheSetting(engine.call, first);
   expect(before?.revision).toBeTruthy();
   await expect(choice(stale, press.name)).toHaveText(initial);
@@ -246,6 +260,7 @@ test("a stale desktop edit is refused and a paired owner can only read the saved
   const paired = await browser.newPage();
   try {
     await openDesktop(paired, engine, first, token);
+    await details(paired, press.name, "OpenAI");
     await expect(paired.getByText(`Prompt cache for ${press.name} · ${omit}`, { exact: true })).toBeVisible();
     await expect(choice(paired, press.name)).toHaveCount(0);
     await expect(paired.getByRole("combobox", { name: "Summary timing for OpenAI" })).toHaveCount(0);
@@ -296,6 +311,7 @@ for (const hindi of [false, true]) {
       }, first);
     }
     await openDesktop(page, engine, first);
+    await details(page, design.name, printing.name);
     const timing = (name: string) =>
       page.getByRole("combobox", {
         name: hindi ? `${name} के लिए सार कब बनाएँ` : `Summary timing for ${name}`,
@@ -320,6 +336,7 @@ for (const hindi of [false, true]) {
     await engine.kill();
     await engine.restart();
     await page.reload();
+    await details(page, design.name, printing.name);
     await expect(selected).toHaveText(early);
     await engine.call("conversations.set_context_policy", { previous: "standard", timing: "later" }, first);
     await expect(other).toHaveText(later);
@@ -328,6 +345,7 @@ for (const hindi of [false, true]) {
     await page.getByRole("option", { name: later, exact: true }).click();
     await expect(selected).toHaveText(later);
     await page.reload();
+    await details(page, design.name, printing.name);
     await expect(selected).toHaveText(later);
     expect(await get(first)).toMatchObject({ scope: "inherited", history_tokens: 39000 });
     await selected.click();

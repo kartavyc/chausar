@@ -25,6 +25,15 @@ export function visibleModels(
   );
 }
 
+// Generated IDs share a long time prefix. Show enough of the random end
+// to distinguish accounts even in a narrow picker. Preserve literal IDs.
+export function accountMark(id: string, accounts: { id: string }[]) {
+  if (!/^provider_[0-9a-f]{32}$/.test(id)) return id;
+  let n = 6;
+  while (n < id.length && accounts.some((p) => p.id !== id && p.id.endsWith(id.slice(-n)))) n += 2;
+  return id.slice(-n);
+}
+
 // Compare the whole account catalogue before filtering or hiding a sibling.
 // A pinned model must keep its identifying label if another choice disappears.
 export function choiceLabels(items: (ModelInfo | Provider)[]) {
@@ -34,7 +43,8 @@ export function choiceLabels(items: (ModelInfo | Provider)[]) {
   return new Map(
     items.map(({ id }, i) => {
       const name = names[i]!;
-      return [id, counts.get(name)! > 1 && name !== id ? [name, id].join(" · ") : name];
+      if (counts.get(name)! === 1 || name === id) return [id, name];
+      return [id, [name, "kind" in items[i]! ? accountMark(id, items) : id].join(" · ")];
     }),
   );
 }

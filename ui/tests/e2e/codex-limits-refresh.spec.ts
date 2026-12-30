@@ -29,6 +29,7 @@ type RateLimitWindow = {
 
 type RateLimitsPayload = {
   email?: string;
+  problem?: "stopped" | "expired";
   rateLimits: {
     credits?: { hasCredits: boolean; unlimited: boolean };
     primary?: RateLimitWindow;
@@ -66,7 +67,10 @@ process.stdin.on("data", (d) => {
         requiresOpenaiAuth: true,
       });
     } else if (m.method === "account/rateLimits/read") {
-      ok(JSON.parse(fs.readFileSync(${JSON.stringify(limitsFile)}, "utf8")));
+      const payload = JSON.parse(fs.readFileSync(${JSON.stringify(limitsFile)}, "utf8"));
+      if (payload.problem === "stopped") process.exit(1);
+      if (payload.problem === "expired") say({id:m.id, error:{code:401,message:"authentication required"}});
+      else ok(payload);
     } else if (m.method === "model/list") {
       ok({
         data: [
@@ -194,6 +198,7 @@ test("Codex owner refreshes plan limits from the local program without making mo
     );
     // Delay the original account's actual RPC response, leaving provider events and
     // subsequent reads live. A second window can discover a different sign-in meanwhile.
+    let failOnce = false;
     let hold = false;
     let release: (() => void) | undefined;
     let reads = 0;
@@ -204,6 +209,12 @@ test("Codex owner refreshes plan limits from the local program without making mo
         let delayed: string | undefined;
         socket.onMessage((frame) => {
           const { id, op, input } = JSON.parse(String(frame));
+          if (failOnce && op === "providers.detect" && input.id === "codex") {
+            failOnce = false;
+            return socket.send(
+              JSON.stringify({ id, error: { code: "unavailable", message: "Synthetic interruption" } }),
+            );
+          }
           if (hold && op === "providers.detect" && input.id === "codex") delayed = id;
           if (op === "providers.list") reads++;
           engine.send(frame);
@@ -268,8 +279,15 @@ test("Codex owner refreshes plan limits from the local program without making mo
     expect(rateReadsBefore).toBeGreaterThanOrEqual(1);
     expect(turnStartsBefore).toBe(1);
 
+    failOnce = true;
+    await refresh.press("Enter");
+    await expect(codexRow.getByRole("alert")).toContainText("Synthetic interruption");
+    await expect(codexRow.getByRole("meter")).toHaveCount(0);
+    await expect(codexRow).not.toContainText("24%");
+    expect(countMethod("account/rateLimits/read")).toBe(rateReadsBefore);
     writeLimits({ rateLimits: {} });
-    await refresh.click();
+    await codexRow.getByRole("button", { name: "Try again", exact: true }).press("Enter");
+    await expect(codexRow.getByRole("alert")).toHaveCount(0);
     await expect(limitsList).toHaveCount(0);
     await expect(codexRow).toContainText("Usage not reported");
     await expect(codexRow).toContainText("Account · asha@example.com, ChatGPT Plus");
@@ -366,6 +384,31 @@ test("Codex owner refreshes plan limits from the local program without making mo
       true,
     );
     expect(countMethod("thread/start")).toBe(threadStartsBefore);
+    expect(countMethod("turn/start")).toBe(turnStartsBefore);
+    // The same check recovers from a stopped app-server, then distinguishes
+    // an expired login. Neither state may reuse the previous plan or run a test.
+    const report = (problem?: RateLimitsPayload["problem"]) =>
+      writeLimits({
+        email: "meera@example.test",
+        problem,
+        rateLimits: { primary: { usedPercent: 46, windowDurationMins: 300, resetsAt: nextPrimaryResetSec } },
+      });
+    report("stopped");
+    await check.press("Enter");
+    await expect(row).toContainText("OpenAI से संपर्क नहीं हो पाया");
+    await expect(row.getByRole("meter")).toHaveCount(0);
+    report();
+    await row.getByRole("button", { name: /^फिर जाँचें.*Codex/ }).press("Enter");
+    await expect(row).toContainText("5 घंटे: 46%");
+    await expect(row).toContainText("अभी किसी मॉडल ने जवाब नहीं दिया");
+    report("expired");
+    await check.press("Enter");
+    await expect(row).toContainText("ChatGPT साइन इन खत्म हो गया");
+    await expect(row.getByRole("button", { name: /^साइन इन करें.*Codex/ })).toBeVisible();
+    await expect(row).not.toContainText(/meera@|46%|39%/);
+    await expect(page.locator("#setting-default-ai").getByRole("link", { name: "चैट शुरू करें" })).toHaveCount(0);
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath("expired.png") });
     expect(countMethod("turn/start")).toBe(turnStartsBefore);
     expect(countMethod("account/login/start")).toBe(0);
   } finally {

@@ -118,7 +118,7 @@ for (const protocol of ["chat_completions", "responses", "messages"] as const) {
       await page.reload();
       const more = page.getByRole("button", { name: `More for ${name}`, exact: true });
       const row = page
-        .getByRole("region", { name: "In use", exact: true })
+        .getByRole("region", { name: "Saved connections", exact: true })
         .getByRole("listitem")
         .filter({ has: more });
       await expect(row.getByText(`Server protocol · ${label}`, { exact: true })).toBeVisible();

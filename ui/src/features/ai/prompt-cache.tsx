@@ -4,7 +4,7 @@ import { t } from "@/i18n";
 import { ErrorNote, Field, Select } from "@/kit";
 import type { CacheMode, PromptCache } from "@/contracts";
 
-export function ProviderPromptCache({ p }: { p: Provider }) {
+export function ProviderPromptCache({ p, business }: { p: Provider; business?: string }) {
   const settings = p.prompt_cache;
   const workspace = useWorkspace();
   const server = useCurrentServer();
@@ -22,7 +22,7 @@ export function ProviderPromptCache({ p }: { p: Provider }) {
           name={p.name}
           account={p.connected && (p.state === "ready" || p.state === "unhealthy") ? p.account : null}
           settings={settings}
-          workspace={workspace.name}
+          workspace={business ?? workspace.name}
         />
       )}
     </div>

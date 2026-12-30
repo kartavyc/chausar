@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ChevronRight } from "lucide-react";
 import type { Limit, Workspace } from "@/contracts";
-import { PlanRefresh } from "@/features/ai/plan";
+import { PlanRefresh, reportsLimits } from "@/features/ai/plan";
 import { isCodexAccount } from "@/features/ai/plan-credits";
 import { accountCheck, planWindow, windowReading } from "@/features/ai/plan-window";
 import { locale, t } from "@/i18n";
@@ -59,6 +59,21 @@ export function UsagePlans({
           <ul className="divide-y divide-line text-sm" aria-label={t("Account usage")}>
             {visible.map(({ provider: p, label }) => {
               const { checked, recent } = accountCheck(p.checked_at, now);
+              const windows = p.limits.length ? (
+                <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
+                  {p.limits.map((limit, i) => (
+                    <WindowReading
+                      key={i}
+                      limit={limit}
+                      now={now}
+                      recent={recent && reportsLimits(p)}
+                      date={date}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="text-fg2">{t("Usage not reported")}</p>
+              );
               return (
                 <li key={p.id} className="py-3 last:pb-0 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -83,23 +98,12 @@ export function UsagePlans({
                         : t("Account check time unknown")}
                     </span>
                   </div>
-                  {p.limits.length ? (
-                    <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
-                      {p.limits.map((limit, i) => (
-                        <WindowReading
-                          key={i}
-                          limit={limit}
-                          now={now}
-                          recent={recent && p.state === "ready"}
-                          date={date}
-                        />
-                      ))}
-                    </div>
+                  {isCodexAccount(p) ? (
+                    <PlanRefresh key={p.continuity?.account_revision ?? p.account} p={p}>
+                      {windows}
+                    </PlanRefresh>
                   ) : (
-                    <p className="text-fg2">{t("Usage not reported")}</p>
-                  )}
-                  {isCodexAccount(p) && (
-                    <PlanRefresh key={p.continuity?.account_revision ?? p.account} p={p} />
+                    windows
                   )}
                 </li>
               );

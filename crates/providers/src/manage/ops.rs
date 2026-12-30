@@ -1,7 +1,7 @@
 //! `providers.*` and `usage.*`.
 
 use super::own::{Add, CUSTOM_TEST_LIMIT, Hosts};
-use super::selection::{Fallback, Pick};
+use super::selection::{DefaultPick, Fallback};
 use super::store::{self, Provider, ProviderKind, ProviderState, Reach};
 use super::usage::{self, Span, UsageRow};
 use super::{Desk, Look, opencode_go, roster, why};
@@ -771,13 +771,14 @@ pub fn register(s: &mut Setup, desk: Desk) {
     );
     op!(
         Op::new(Effect::Admin, "providers.set_default", "Choose the default AI provider").ui_only(),
-        |d, c, i: Pick| {
-            let choice = d.pick(&c, i)?;
+        |d, c, i: DefaultPick| {
             c.write(|tx| {
+                let reviewed = i.reviewed.is_some();
+                let choice = d.pick(tx, &c, i)?;
                 let id = choice.provider_id.as_deref().unwrap_or_default();
                 if store::get(tx, id)?.codex_account.is_some() {
                     d.hub.check_pick(tx, c.workspace()?, &choice)?;
-                } else {
+                } else if !reviewed {
                     store::connect(tx, id)?;
                 }
                 store::set_default(tx, &choice)?;

@@ -113,6 +113,8 @@ const TEST = "This is a connection test. Reply with the single word: ready";
 
 /** What the engine said about this provider, in the person's language where it is one of these. */
 export function said(name: string, text: string): string {
+  if (text === `${name} is set up, but no model has answered yet.`)
+    return t("{name} is set up, but no model has answered yet.", { name });
   if (text === codexWarning) return t(codexWarning);
   if (text === antigravityWarning) return t(antigravityWarning);
   if (text === antigravityLogin) return t(antigravityLogin);

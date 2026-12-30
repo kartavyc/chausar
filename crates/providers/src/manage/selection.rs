@@ -22,6 +22,15 @@ pub(super) struct Pick {
     effort: Option<Effort>,
 }
 #[derive(Deserialize, JsonSchema)]
+pub(super) struct DefaultPick {
+    #[serde(flatten)]
+    pub pick: Pick,
+    /// The account's backup_revision from providers.list in the reviewing workspace.
+    #[serde(default)]
+    pub reviewed: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub(super) struct Fallback {
     /// Tried in this order. Empty switches it off.
     providers: Vec<Pick>,
@@ -92,8 +101,27 @@ pub(super) fn choices(db: &Connection, host: bool) -> Result<Choices> {
 
 impl Desk {
     /// Only something that can be used now, with a model it has.
-    pub(super) fn pick(&self, c: &Ctx, i: Pick) -> Result<Choice> {
-        let p = c.read(|db| store::get(db, &i.id))?;
+    pub(super) fn pick(&self, db: &Connection, c: &Ctx, input: DefaultPick) -> Result<Choice> {
+        let i = input.pick;
+        let p = store::get(db, &i.id)?;
+        // A review is for one business, one account and the default as it was
+        // shown. Never reconnect or inherit a replacement login on a late save.
+        if let Some(reviewed) = input.reviewed {
+            let ws = c.workspace()?;
+            let model = p.models.iter().find(|m| i.model.as_ref().map_or(m.is_default, |id| *id == m.id));
+            if !p.connected
+                || p.disabled
+                || p.answered_at.is_none()
+                || !self.hub.may_work(db, &p, ws)?
+                || reviewed != backup_revision(db, &p, ws)?
+                || (i.model.is_some() && model.is_none())
+                || i.effort.is_some_and(|e| !model.is_some_and(|m| m.efforts.contains(&e)))
+            {
+                return Err(Error::conflict(
+                    "The model, server or usual AI changed. Refresh the list and choose again.",
+                ));
+            }
+        }
         if let Some(what) = self.must_agree(&p) {
             return Err(fault::not_agreed(&p.id, &p.name, &what));
         }
@@ -104,7 +132,7 @@ impl Desk {
                 p.fix.map_or_else(|| "Connect it first.".into(), |f| format!("{}, then choose it.", f.label));
             return Err(Error::new(Code::NotAllowedNow, why).recovery(next));
         }
-        if p.reach.scoped && !c.read(|db| store::granted(db, &p.id, c.workspace()?))? {
+        if p.reach.scoped && !store::granted(db, &p.id, c.workspace()?)? {
             return Err(fault::no_access(&p.id));
         }
         let model = i.model.filter(|m| !m.trim().is_empty());

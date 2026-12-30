@@ -55,6 +55,13 @@ function pick(value: Choice, list = [account, other]) {
 
 afterEach(() => prefs.set((p) => ({ ...p, language: "en" })));
 
+it("lengthens matching account suffixes without exposing the common prefix", () => {
+  const prefix = "provider_" + "0".repeat(24);
+  const list = [account, other].map((p, i) => ({ ...p, id: prefix + (i ? "11" : "22") + "abcdef" }));
+  const { provider } = pick({ provider_id: list[0]!.id }, list);
+  expect(provider.options.map((x) => x.label)).toEqual(["Studio · 22abcdef", "Studio · 11abcdef"]);
+});
+
 it("keeps duplicate labels unambiguous even with only one sibling visible", () => {
   const { provider, model, change } = pick({ provider_id: account.id, model: id });
   expect(provider.options.map((x) => x.label)).toEqual(["Studio · first", "Studio · second"]);

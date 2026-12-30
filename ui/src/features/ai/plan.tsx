@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Provider, useAction, useHas, useOperations } from "@/engine";
 import { t } from "@/i18n";
@@ -10,7 +11,7 @@ import { useMayConnectAI } from "./where";
 export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean }) {
   const may = useMayConnectAI();
   const supported = useHas("providers.detect");
-  const refresh = !readOnly && may && supported && isCodexAccount(p);
+  const refresh = !readOnly && may && supported && isCodexAccount(p) && p.fix?.kind !== "check_again";
   if (!p.connected || p.state === "needs_sign_in" || p.state === "not_installed") return null;
   if (!p.limits.length && !refresh) return null;
   return (
@@ -18,11 +19,16 @@ export function Plan({ p, readOnly = false }: { p: Provider; readOnly?: boolean 
   );
 }
 
+// Codex can return a fresh subscription reading before the first model test.
+export const reportsLimits = (p: Provider) =>
+  p.state === "ready" || (isCodexAccount(p) && p.fix?.kind === "test");
+
 function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; refresh: boolean }) {
   const now = useNow(true);
   const { checked, recent } = accountCheck(p.checked_at, now);
-  return (
-    <div className={readOnly ? "flex flex-col gap-1" : "flex flex-col gap-1 pb-3 pl-11 narrow:pl-0"}>
+  const reported = reportsLimits(p);
+  const reading = (
+    <>
       {!readOnly && p.limits.length > 0 && (
         <p className="text-xs text-mute">
           {t("Last reported usage. These limits belong to the account and can include work outside Chausar.")}
@@ -39,7 +45,7 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
                 : l.used_percent > 0 && l.used_percent < 0.01
                   ? t("Less than 0.01%")
                   : percent(l.used_percent / 100, 2);
-            if (!elapsed && (!valid || !recent))
+            if (!elapsed && (!valid || !recent || !reported))
               return (
                 <li key={i}>
                   {name} · {valid ? t("Out of date") : t("Usage not reported")}
@@ -99,7 +105,18 @@ function Reading({ p, readOnly, refresh }: { p: Provider; readOnly: boolean; ref
           ? t("Account checked {when}", { when: when(checked, now) })
           : t("Account check time unknown")}
       </p>
-      {refresh ? <PlanRefresh p={p} /> : <CreditNotice p={p} />}
+    </>
+  );
+  return (
+    <div className={readOnly ? "flex flex-col gap-1" : "flex flex-col gap-1 pb-3 pl-11 narrow:pl-0"}>
+      {refresh ? (
+        <PlanRefresh p={p}>{reading}</PlanRefresh>
+      ) : (
+        <>
+          {reading}
+          <CreditNotice p={p} />
+        </>
+      )}
     </div>
   );
 }
@@ -120,7 +137,7 @@ export function planRequest(p: Provider, revision: string, automatic: boolean) {
   };
 }
 
-export function PlanRefresh({ p }: { p: Provider }) {
+export function PlanRefresh({ p, children }: { p: Provider; children?: ReactNode }) {
   const scoped = usePlanSupport();
   const may = useMayConnectAI();
   const supported = useHas("providers.detect");
@@ -133,9 +150,17 @@ export function PlanRefresh({ p }: { p: Provider }) {
   });
   const revision = p.continuity?.account_revision;
   const refresh = may && supported && isCodexAccount(p) && p.works_here !== false && (!scoped || !!revision);
+  // An event can deliver the new reading before the check itself returns.
+  // Withhold the previous balance through a failed check and its retry.
+  const newer = detect.variables?.plan && p.checked_at !== detect.variables.plan.checked_at;
+  const waiting = refresh && !newer && (detect.isPending || detect.error);
   return (
     <>
+      {!waiting && children}
       {(!refresh || (!detect.isPending && !detect.error)) && <CreditNotice p={p} />}
+      {waiting && children && detect.isPending && (
+        <p role="status">{t("Checking the connection to {name}", { name: p.name })}</p>
+      )}
       {refresh && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <Button

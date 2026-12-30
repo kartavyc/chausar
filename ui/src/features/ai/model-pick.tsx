@@ -3,6 +3,7 @@ import type { Provider } from "@/engine";
 import { t } from "@/i18n";
 import { Field, Select } from "@/kit";
 
+import { hasRoute } from "@/features/start/route";
 import { works } from "./ask";
 import { choiceLabels, modelOptions, modelValue } from "./catalogue";
 import { ArrangeModels, capabilities, useModelList } from "./model-list";
@@ -43,9 +44,13 @@ export function ModelPick({
 }) {
   const p = list.find((x) => x.id === value.provider_id);
   const locked = disabled || (accountDetails && p && !works(p));
-  const model = value.model
-    ? p?.models.find((m) => m.id === value.model)
-    : p?.models.find((m) => m.is_default);
+  const canUseUsual = !p || !(accountDetails || fixedAccount) || hasRoute(p);
+  const showModels = !accountDetails || !p || !["needs_sign_in", "not_installed"].includes(p.state);
+  const model = !showModels
+    ? undefined
+    : value.model
+      ? p?.models.find((m) => m.id === value.model)
+      : p?.models.find((m) => m.is_default);
   const baseId = openRouterRoute(p, model?.id) ?? model?.id;
   const models = useModelList(p, baseId ?? value.model);
   const thinks = model?.efforts ?? [];
@@ -56,7 +61,11 @@ export function ModelPick({
   return (
     <div className="flex flex-wrap gap-3">
       {!fixedAccount && (
-        <Field label={t("AI")} className="min-w-44 flex-1 wrap-anywhere">
+        <Field
+          label={t("AI")}
+          className="min-w-44 flex-1 wrap-anywhere"
+          hint={accountDetails && p && works(p) ? p.account : undefined}
+        >
           <Select
             value={value.provider_id ?? (usual ? USUAL : null)}
             disabled={disabled}
@@ -66,14 +75,14 @@ export function ModelPick({
               ...list.map((x) => ({
                 value: x.id,
                 label: providers.get(x.id)!,
-                hint: accountDetails ? (x.account ?? undefined) : undefined,
+                hint: accountDetails && works(x) ? (x.account ?? undefined) : undefined,
                 disabled: accountDetails && !works(x),
               })),
             ]}
           />
         </Field>
       )}
-      {p && (models.length > 0 || !!value.model) && (
+      {p && showModels && (models.length > 0 || !!value.model) && (
         <Field
           hint={detail && <span role="status">{detail}</span>}
           label={t("Model")}
@@ -81,14 +90,15 @@ export function ModelPick({
         >
           <Select
             disabled={locked}
-            value={value.model ? modelValue(baseId ?? value.model) : USUAL}
+            value={value.model ? modelValue(baseId ?? value.model) : canUseUsual ? USUAL : null}
+            placeholder={t("Choose a model")}
             onChange={(v) => {
               if (v === USUAL) return onChange({ provider_id: p.id, model: null });
               const chosen = options.find((o) => o.value === v);
               if (chosen) onChange({ provider_id: p.id, model: chosen.id });
             }}
             options={[
-              { value: USUAL, label: t("Its usual one") },
+              ...(canUseUsual ? [{ value: USUAL, label: t("Its usual one") }] : []),
               ...(value.model && !model
                 ? [
                     {
@@ -103,12 +113,12 @@ export function ModelPick({
           />
         </Field>
       )}
-      {p && !models.length && (
+      {p && showModels && !models.length && (
         <p className="self-center text-sm text-fg2 wrap-anywhere">
           {t("{name} does not list its models.", { name: p.name })}
         </p>
       )}
-      {p && p.models.length > 0 && <ArrangeModels key={p.id} p={p} />}
+      {p && showModels && p.models.length > 0 && <ArrangeModels key={p.id} p={p} />}
       {p && model && baseId && (
         <OpenRouterSpeed
           p={p}

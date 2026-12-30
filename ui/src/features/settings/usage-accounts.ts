@@ -1,3 +1,4 @@
+import { accountMark } from "@/features/ai/catalogue";
 import type { Provider } from "@/contracts";
 
 // A service may have several sign-ins, even with identical display names.
@@ -11,7 +12,10 @@ export function usageAccounts(list: Provider[]) {
     const label = labels[i]!;
     return {
       provider,
-      label: labels.indexOf(label) === labels.lastIndexOf(label) ? label : [label, provider.id].join(" · "),
+      label:
+        labels.indexOf(label) === labels.lastIndexOf(label)
+          ? label
+          : [label, accountMark(provider.id, connected)].join(" · "),
     };
   });
 }

@@ -262,3 +262,39 @@ async fn a_retired_builtin_cannot_read_or_prove_the_new_client() {
     assert!(k.vault().get("provider:openai:key").unwrap().is_some());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn reviewed_default_cannot_follow_a_replaced_login_or_a_different_business() {
+    let s = Server::start(vec![]).await.always(Say::Stream(speak(Kind::OpenRouter, &says("ready"))));
+    let k = testkit::kernel(vec![Box::new(Providers::known(&[]))]).await;
+    let a = op(&k, "providers.add", server(&s.url, "Shop", "test-first")).await.unwrap();
+    let b = op(&k, "providers.add", server(&s.url, "Press", "test-second")).await.unwrap();
+    let id = b["id"].as_str().unwrap();
+    let ws = op(&k, "workspaces.create", json!({"kind":"business","name":"Studio"})).await.unwrap();
+    let studio = k.ctx(Actor::Owner, ws["id"].as_str());
+    studio.call("providers.allow_work", json!({"id":id,"allowed":true})).await.unwrap();
+    let review = async || {
+        let account = one(&k, id).await;
+        json!({"id":id, "model":"fleet/mini:4b", "reviewed":account["backup_revision"].as_str().unwrap()})
+    };
+    let save = "providers.set_default";
+    let old = review().await;
+    assert_eq!(studio.call(save, old.clone()).await.unwrap_err().code, Code::Conflict);
+    for allowed in [false, true] {
+        op(&k, "providers.allow_work", json!({"id":id,"allowed":allowed})).await.unwrap();
+    }
+    assert_eq!(op(&k, save, old).await.unwrap_err().code, Code::Conflict);
+    let old = review().await;
+    op(&k, save, json!({"id":a["id"],"model":"fleet/mini:4b"})).await.unwrap();
+    assert_eq!(op(&k, save, old).await.unwrap_err().code, Code::Conflict);
+    let old = review().await;
+    op(&k, "providers.connect", json!({"id":id,"key":"test-replacement"})).await.unwrap();
+    assert_eq!(op(&k, save, old).await.unwrap_err().code, Code::Conflict);
+    assert_eq!(op(&k, "providers.choices", json!({})).await.unwrap()["default"]["provider_id"], a["id"]);
+    let count = s.count();
+    let saved = op(&k, save, review().await).await.unwrap();
+    assert_eq!(saved["default"]["provider_id"], id);
+    assert_eq!(saved["default"]["model"], "fleet/mini:4b");
+    assert_eq!(s.count(), count);
+    k.shutdown().await;
+}

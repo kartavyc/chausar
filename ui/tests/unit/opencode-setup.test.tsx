@@ -25,7 +25,10 @@ vi.mock("@/engine", async (original) => ({
   // This fixture represents the older engine without account-scoped plan checks.
   useOperations: () => ({ data: new Map([["providers.detect", { input_schema: { properties: {} } }]]) }),
   useStatus: () => ({ state: "online" }),
-  useOp: (name: string) => ({ data: name === "providers.list" ? session.list : {}, isPending: false }),
+  useOp: (name: string) => ({
+    data: name === "providers.list" ? session.list : name === "workspaces.list" ? [] : {},
+    isPending: false,
+  }),
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: (value: unknown) => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),

@@ -26,7 +26,7 @@ export function summaryThreshold(p: ContextPolicy) {
   );
 }
 
-export function ProviderSummarySettings({ p }: { p: Provider }) {
+export function ProviderSummarySettings({ p, business }: { p: Provider; business?: string }) {
   const server = useCurrentServer();
   const workspace = useWorkspace();
   const me = useOp("people.me", {}, { topics: ["devices", "workspaces"] });
@@ -36,7 +36,7 @@ export function ProviderSummarySettings({ p }: { p: Provider }) {
     <ProviderSummary
       key={JSON.stringify([server.id, server.url, server.login?.key, workspace.id, p.id])}
       p={p}
-      workspace={workspace.name}
+      workspace={business ?? workspace.name}
     />
   );
 }
@@ -48,10 +48,11 @@ function ProviderSummary({ p, workspace }: { p: Provider; workspace: string }) {
   const provider = current?.provider;
   // Older engines can return the workspace policy for this read. Never
   // render a connection editor unless the engine identified that account.
+  if (state.error) return <ErrorNote error={state.error} onRetry={() => void state.refetch()} />;
   if (!current || !provider || provider.id !== p.id) return null;
   const labels = timingLabels();
-  const error = save.error ?? state.error;
-  const disabled = save.isPending || state.isFetching || !!state.error;
+  const error = save.error;
+  const disabled = save.isPending || state.isFetching;
   return (
     <div className="max-w-lg pb-3 pl-11 text-sm narrow:pl-0">
       <Field

@@ -18,7 +18,15 @@ import {
 } from "./server-protocol";
 import { useMayConnectAI } from "./where";
 
-export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: LocalServerAddress }) {
+export function AddOwn({
+  onClose,
+  initial,
+  onAdded,
+}: {
+  onClose: () => void;
+  initial?: LocalServerAddress;
+  onAdded?: (id: string) => void;
+}) {
   const setup = useAccountSetup();
   const protocols = useServerProtocols();
   const [protocol, setProtocol] = useState(defaultProtocol);
@@ -42,6 +50,7 @@ export function AddOwn({ onClose, initial }: { onClose: () => void; initial?: Lo
   const client = useQueryClient();
   // It stays in the list either way. Only one that replied is said to work.
   const saved = (p: Provider) => {
+    onAdded?.(p.id);
     if (works(p)) toast(t("{name} answered", { name: p.name }));
     onClose();
   };

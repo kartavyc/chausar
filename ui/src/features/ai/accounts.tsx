@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 import type { AccountService, Provider } from "@/contracts";
-import { asError, type EngineError, useCall, useOperations, useWorkspace } from "@/engine";
+import { asError, type EngineError, useCall, useOperations } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog, Field, Input, Select, ErrorNote, toast } from "@/kit";
+import { useBusinessName } from "./where";
 import { works } from "./ask";
 import { isCodexAccount } from "./plan-credits";
 
@@ -27,12 +28,12 @@ const services: Record<AccountService, string> = {
 };
 
 export function ScopeNote() {
-  const ws = useWorkspace();
+  const name = useBusinessName();
   return (
     <p className="rounded-lg border border-line p-3 text-sm text-fg2">
       {t(
         "Only {name} can use this connection at first. Teammates and agents there can use it too. One short test may cost money.",
-        { name: ws.name },
+        { name },
       )}
     </p>
   );
@@ -113,8 +114,8 @@ export function AddAccount({
           : { name: name.trim(), service, key: value };
       const p = await call("providers.add", input);
       void client.invalidateQueries({ queryKey: ["providers.list"] });
+      onAdded?.(p.id);
       if (codex) {
-        onAdded?.(p.id);
         toast(t("Choose Sign in beside {name}.", { name: p.name }));
       } else
         toast(works(p) ? t("{name} answered", { name: p.name }) : t("Check the connection before using it."));

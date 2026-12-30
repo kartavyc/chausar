@@ -25,7 +25,7 @@ vi.mock("@/kit", async (original) => ({
 }));
 
 const server = { id: "local", name: "Fixture engine", url: "http://127.0.0.1:1", token: "fixture" };
-const workspace = { id: "workspace-fixture" } as Workspace;
+const workspace = { id: "workspace-fixture", name: "Sample business" } as Workspace;
 const release = { version: "0.182.0", sha256: "ab".repeat(32), bytes: 200000000 };
 const missing: Provider = {
   id: "codex",

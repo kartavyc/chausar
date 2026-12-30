@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { type Provider, asError, useAction, useHas, useWorkspace } from "@/engine";
-import { t } from "@/i18n";
+import { t, tn } from "@/i18n";
 import { Link } from "@/shell/router";
 import {
   Avatar,
@@ -15,6 +15,8 @@ import {
   Spinner,
   StateIcon,
   StateLabel,
+  Time,
+  useNow,
   type StateWords,
   Switch,
   confirm,
@@ -23,6 +25,8 @@ import {
   toastError,
 } from "@/kit";
 import { Plan } from "./plan";
+import { accountCheck } from "./plan-window";
+import { hasRoute } from "@/features/start/route";
 import { isCodexAccount } from "./plan-credits";
 import { useAsk, useAsking, works } from "./ask";
 import { OpenCodeCopies } from "./opencode-copies";
@@ -68,6 +72,8 @@ export function ProviderRow({
   renew,
   focus,
   settings,
+  label = p.name,
+  business,
   usageLabel,
   setupCodex,
   setupOpenCode,
@@ -83,6 +89,8 @@ export function ProviderRow({
   renew?: boolean;
   focus?: boolean;
   settings?: boolean;
+  label?: string;
+  business?: string;
   usageLabel?: string;
   setupCodex?: boolean;
   setupOpenCode?: boolean;
@@ -92,6 +100,7 @@ export function ProviderRow({
   onReady?: (p: Provider) => void;
 }) {
   const workspace = useWorkspace();
+  const shown = label === p.name ? p : { ...p, name: label };
   const go = isGo(p);
   const namedCodex = p.custom && isCodexAccount(p);
   const may = useMayConnectAI() && (!go || !!p.work_revision);
@@ -111,6 +120,8 @@ export function ProviderRow({
   const canRefresh = useHas("providers.detect");
   const refreshList =
     may && settings && p.connected && !p.models.length && p.state === "ready" && p.works_here !== false;
+  const listed =
+    p.connected && p.state !== "needs_sign_in" && p.state !== "not_installed" && p.models.length > 0;
   const hasTest = useHas("providers.test");
   const hasDefault = useHas("providers.set_default");
   const openCode = hasTest && hasDefault && isOpenCode(p);
@@ -179,7 +190,7 @@ export function ProviderRow({
       setConnectionError(asError(e));
     }
   };
-  const access = useProviderAccess(p, may);
+  const access = useProviderAccess(p, may, label);
   const settled = (now: Provider) => {
     const next = nextFor(now);
     if (antigravity && next === "sign_in") {
@@ -270,7 +281,15 @@ export function ProviderRow({
     } else setOpen(n);
   };
   const menu: MenuItem[] = [
-    p.connected && p.models.length > 0 && { label: t("Organise models"), onSelect: () => showModels(true) },
+    settings &&
+      canRefresh &&
+      works(p) &&
+      !refreshList &&
+      !isCodexAccount(p) && {
+        label: t("Check connection"),
+        onSelect: () => detect.mutate({ id: p.id }),
+      },
+    listed && { label: t("Organise models"), onSelect: () => showModels(true) },
     works(p) &&
       !onPick &&
       !restricted &&
@@ -282,7 +301,11 @@ export function ProviderRow({
     p.connected &&
       !restricted &&
       !(namedCodex && !p.works_here) &&
-      next !== "test" && { label: t("Test it"), onSelect: () => act("test") },
+      !next && {
+        label: t("Test it"),
+        hint: t("One short test may cost money."),
+        onSelect: () => act("test"),
+      },
     p.kind !== "program" &&
       p.connected &&
       !restricted && {
@@ -295,7 +318,7 @@ export function ProviderRow({
       danger: true,
       onSelect: async () => {
         const yes = await confirm({
-          title: t("Stop using {name}?", { name: p.name }),
+          title: t("Stop using {name}?", { name: label }),
           about: [
             savedAccount(p),
             impact(p, "stop"),
@@ -319,7 +342,7 @@ export function ProviderRow({
       onSelect: async () => {
         if (
           await confirm({
-            title: t("Remove {name}?", { name: p.name }),
+            title: t("Remove {name}?", { name: label }),
             about: [
               savedAccount(p),
               impact(p, "stop"),
@@ -363,9 +386,9 @@ export function ProviderRow({
       : progress === "allow"
         ? t("Updating allowed addresses")
         : progress || detect.isPending
-          ? t("Checking the connection to {name}", { name: p.name })
+          ? t("Checking the connection to {name}", { name: label })
           : allow.isPending
-            ? t("Updating access for {workspace}", { workspace: workspace.name })
+            ? t("Updating access for {workspace}", { workspace: business ?? workspace.name })
             : null;
   const wrong = !status && p.connected && p.state !== "ready" && !unfinished && why;
   const sub =
@@ -385,15 +408,18 @@ export function ProviderRow({
     <>
       <Row
         ref={row}
-        tabIndex={highlighted ? -1 : undefined}
-        aria-label={highlighted ? p.name : undefined}
+        id={settings ? "connection-" + p.id : undefined}
+        tabIndex={settings || highlighted ? -1 : undefined}
+        aria-label={highlighted ? label : undefined}
         className={cx(
           "[&>div:first-child>span:first-child]:narrow:hidden [&>div:first-child]:gap-2.5 [&>div:first-child]:narrow:gap-2",
+          settings &&
+            "[&>div:first-child]:flex-wrap [&>div:first-child>div:first-of-type]:min-w-36 [&>div:first-child>div:last-child]:flex-wrap [&>div:first-child>div:last-child]:max-w-full",
           highlighted && "rounded-lg bg-accent-soft ring-2 ring-accent ring-offset-4 ring-offset-surface",
         )}
         stack
         lead={<Avatar name={p.name} size={32} />}
-        title={p.name}
+        title={<bdi className="whitespace-normal wrap-anywhere">{label}</bdi>}
         sub={
           wrong ? (
             <span className="flex gap-1.5 whitespace-normal text-fg wrap-anywhere">
@@ -412,6 +438,8 @@ export function ProviderRow({
             <Spinner />
           ) : p.kind === "program" && p.state === "needs_sign_in" && !wrong && !why ? (
             <span>{t("Sign-in needed")}</span>
+          ) : detect.error ? (
+            <span>{t("Check failed")}</span>
           ) : untested ? (
             <span>{t("Not tested")}</span>
           ) : p.connected && !wrong && !unfinished ? (
@@ -433,7 +461,7 @@ export function ProviderRow({
             {may && catalogModels && !asking && !renewal ? (
               <Button ref={opener} kind={main ? "primary" : "plain"} onClick={() => selectAcp(true)}>
                 {t("Choose a model")}
-                <span className="sr-only">{p.name}</span>
+                <span className="sr-only">{label}</span>
               </Button>
             ) : may && checkCatalog && !asking && !renewal && (next !== "sign_in" || !p.connected) ? (
               <Button
@@ -451,7 +479,7 @@ export function ProviderRow({
               !asking ? (
               <Button kind={main ? "primary" : "plain"} onClick={() => select(true)}>
                 {t("Choose a model")}
-                <span className="sr-only">{p.name}</span>
+                <span className="sr-only">{label}</span>
               </Button>
             ) : (
               may &&
@@ -472,23 +500,32 @@ export function ProviderRow({
                     : server && next === "key"
                       ? t("Edit server")
                       : nextWords(next)}
-                  <span className="sr-only">{p.name}</span>
+                  <span className="sr-only">{label}</span>
                 </Button>
               )
             )}
-            {may && onPick && hasDefault && works(p) && !p.default && !asking && !next && (
-              <Button aria-haspopup="dialog" onClick={() => onPick(p)}>
-                {t("Choose as default")}
-                <span className="sr-only">{p.name}</span>
-              </Button>
-            )}
+            {may &&
+              onPick &&
+              !local &&
+              !catalog &&
+              hasDefault &&
+              (listed || hasRoute(p)) &&
+              works(p) &&
+              !p.default &&
+              !asking &&
+              !next && (
+                <Button aria-haspopup="dialog" onClick={() => onPick(p)}>
+                  {t("Choose as default")}
+                  <span className="sr-only">{label}</span>
+                </Button>
+              )}
             {may && openCode && !setupOpenCode && <OpenCodeCopies p={p} />}
             {may && !setupCodex && !p.custom && p.id === "codex" && <CodexCopies p={p} />}
             {may && !status && !access.pending && (p.connected || p.custom) && (
               <Menu
-                label={t("More for {name}", { name: p.name })}
+                label={t("More for {name}", { name: label })}
                 items={menu}
-                trigger={<IconButton icon={Ellipsis} label={t("More for {name}", { name: p.name })} />}
+                trigger={<IconButton icon={Ellipsis} label={t("More for {name}", { name: label })} />}
               />
             )}
           </>
@@ -499,8 +536,9 @@ export function ProviderRow({
             {t("Account · {account}", { account: p.account })}
           </p>
         )}
+        {settings && !status && works(p) && <LastReply at={p.answered_at} />}
         {due && <p className="pb-2 pl-11 text-sm text-fg2 narrow:pl-0">{due}</p>}
-        {detect.error && <ErrorNote error={detect.error} />}
+        {detect.error && <ErrorNote error={detect.error} onRetry={() => detect.mutate({ id: p.id })} />}
         {connectionError && <ErrorNote error={connectionError} />}
         {may && openCode && setupOpenCode && (
           <div className="pb-2 pl-11 narrow:pl-0">
@@ -567,7 +605,44 @@ export function ProviderRow({
             {protocolLine(p.protocol ?? defaultProtocol)}
           </p>
         )}
-        {p.connected && <Plan p={p} />}
+        {may && p.connected && p.works_here != null && !(namedCodex && unfinished) && (
+          <div className="pb-3 pl-11 narrow:pl-0">
+            {!namedCodex && !p.works_here && p.answered_at && p.state === "ready" && (
+              <p role="status" className="mb-2 text-sm text-fg2">
+                {t("The model answered. Allow access here to chat, or choose another AI.")}
+              </p>
+            )}
+            <p className="mb-1 text-sm text-fg2 wrap-anywhere">
+              {p.works_here
+                ? t("Allowed in {workspace}", { workspace: business ?? workspace.name })
+                : t("Access is off in {workspace}", { workspace: business ?? workspace.name })}
+            </p>
+            <Switch
+              checked={p.works_here}
+              disabled={
+                !!status ||
+                access.pending ||
+                (p.kind === "program" &&
+                  !p.works_here &&
+                  ((namedCodex && (!p.work_revision || !p.answered_at || p.state !== "ready")) ||
+                    p.state === "needs_sign_in" ||
+                    p.state === "not_installed"))
+              }
+              onChange={(allowed) => void allowWork(allowed)}
+              label={
+                namedCodex || ((go || p.custom) && p.kind !== "program")
+                  ? t("Allow {name} in this workspace", { name: label })
+                  : t("Let it work for this business")
+              }
+              hint={
+                (go || p.custom) && p.kind !== "program"
+                  ? t("Teammates and agents here can use this connection.")
+                  : p.note && said(p.name, p.note)
+              }
+            />
+          </div>
+        )}
+        {p.connected && !status && !detect.error && <Plan p={p} />}
         {may && p.connected && (usageLabel || refreshList) && (
           <div className="flex flex-wrap items-center gap-3 pb-3 pl-11 text-sm narrow:pl-0">
             {refreshList && (
@@ -597,53 +672,30 @@ export function ProviderRow({
             )}
           </div>
         )}
-        {settings && may && p.connected && p.state === "ready" && p.works_here !== false && !asking && (
-          <ProviderSummarySettings p={p} />
-        )}
-        {settings && !(namedCodex && unfinished) && (p.connected || p.prompt_cache?.mode) && (
-          <ProviderPromptCache p={p} />
-        )}
+
         {p.connected && p.manual_model && (
           <p className="pb-2 pl-11 text-sm text-mute wrap-anywhere narrow:pl-0">
             {t("Model set by you · {model}", { model: p.manual_model })}
           </p>
         )}
-        {may && p.connected && p.works_here != null && !(namedCodex && unfinished) && (
-          <div className="pb-3 pl-11 narrow:pl-0">
-            {!namedCodex && !p.works_here && p.answered_at && p.state === "ready" && (
-              <p role="status" className="mb-2 text-sm text-fg2">
-                {t("The model answered. Allow access here to chat, or choose another AI.")}
-              </p>
-            )}
-            <p className="mb-1 text-sm text-fg2 wrap-anywhere">
-              {p.works_here
-                ? t("Allowed in {workspace}", { workspace: workspace.name })
-                : t("Access is off in {workspace}", { workspace: workspace.name })}
-            </p>
-            <Switch
-              checked={p.works_here}
-              disabled={
-                !!status ||
-                access.pending ||
-                (p.kind === "program" &&
-                  !p.works_here &&
-                  ((namedCodex && (!p.work_revision || !p.answered_at || p.state !== "ready")) ||
-                    p.state === "needs_sign_in" ||
-                    p.state === "not_installed"))
-              }
-              onChange={(allowed) => void allowWork(allowed)}
-              label={
-                namedCodex || ((go || p.custom) && p.kind !== "program")
-                  ? t("Allow {name} in this workspace", { name: p.name })
-                  : t("Let it work for this business")
-              }
-              hint={
-                (go || p.custom) && p.kind !== "program"
-                  ? t("Teammates and agents here can use this connection.")
-                  : p.note && said(p.name, p.note)
-              }
-            />
-          </div>
+        {settings && !(namedCodex && unfinished) && (p.connected || p.prompt_cache?.mode) && (
+          <details className="pb-3 pl-11 text-sm text-fg2 narrow:pl-0">
+            <summary className="cursor-pointer font-medium wrap-anywhere">
+              {t("Connection details")}
+              <span className="sr-only"> · {label}</span>
+              {listed && (
+                <span className="ml-2 font-normal">
+                  {tn(p.models.length, "1 model listed", "{n} models listed")}
+                </span>
+              )}
+            </summary>
+            <div className="mt-2 grid gap-1 [&>div]:pl-0">
+              {may && p.connected && p.state === "ready" && p.works_here !== false && !asking && (
+                <ProviderSummarySettings p={shown} business={business} />
+              )}
+              <ProviderPromptCache p={shown} business={business} />
+            </div>
+          </details>
         )}
       </Row>
       {may && local && selecting && (
@@ -656,7 +708,7 @@ export function ProviderRow({
           }}
         />
       )}
-      {may && p.connected && models && <ModelList key={p.id} p={p} close={() => showModels(false)} />}
+      {may && listed && models && <ModelList key={p.id} p={shown} close={() => showModels(false)} />}
       {may && catalogModels && selectingAcp && (
         <AcpModels
           key={JSON.stringify([
@@ -683,6 +735,8 @@ export function ProviderRow({
       {may && !go && open && (
         <ConnectDialog
           key={`connect-dialog:${p.id}`}
+          label={label}
+          business={business}
           p={p}
           step={open}
           opener={opener}
@@ -697,5 +751,14 @@ export function ProviderRow({
       )}
       {access.dialog}
     </>
+  );
+}
+
+function LastReply({ at }: { at: Provider["answered_at"] }) {
+  const { checked } = accountCheck(at, useNow());
+  return checked == null ? null : (
+    <p className="pb-2 pl-11 text-xs text-mute narrow:pl-0">
+      {t("Last reply")} · <Time at={checked} />
+    </p>
   );
 }

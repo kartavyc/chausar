@@ -26,6 +26,7 @@ vi.mock("@/engine", async (original) => ({
   useHas: (op: string) => op !== "providers.choices" || session.hasChoices,
   useStatus: () => ({ state: "online" }),
   useOp: (name: string) => {
+    if (name === "workspaces.list") return { data: [] };
     if (name === "people.me")
       return { data: session.detection === "unknown" ? undefined : { role: "owner" } };
     if (name === "providers.opencode_status" || name === "providers.codex_status")
@@ -44,7 +45,7 @@ vi.mock("@/engine", async (original) => ({
   useCall: () => session.call,
   useAction: (name: string, options?: { onSuccess?: () => void }) =>
     useMutation({ mutationFn: (input: unknown) => session.call(name, input), onSuccess: options?.onSuccess }),
-  useWorkspace: () => ({ id: session.workspace }),
+  useWorkspace: () => ({ id: session.workspace, name: "Sample business" }),
   useCurrentServer: () => ({ url: "http://127.0.0.1:43119" }),
 }));
 vi.mock("@/shell/router", async (original) => ({

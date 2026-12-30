@@ -3,14 +3,14 @@ import { SettingTarget } from "./target";
 import { AutomaticReview } from "./automatic-review";
 import { Plus, Search, UserRoundPlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { type Provider, useAction, useHas, useOp, useWorkspace } from "@/engine";
+import { type Provider, useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Link, usePlace } from "@/shell/router";
-import { Button, ErrorNote, List, Load, Section, Spinner } from "@/kit";
+import { Button, ErrorNote, List, Load, Menu, Section } from "@/kit";
 import { CodexCopies } from "@/features/ai/codex-copies";
 import { Backups } from "@/features/ai/backups";
 import { ChatSummarySettings } from "@/features/ai/chat-summary-settings";
-import { DefaultAccount } from "@/features/ai/default-account";
+import { DefaultAccount, useDefaultChoice } from "@/features/ai/default-account";
 import { isCodexAccount } from "@/features/ai/plan-credits";
 import { AccountGuide } from "@/features/ai/account-guide";
 import { works } from "@/features/ai/ask";
@@ -25,7 +25,11 @@ import { ModelPick } from "@/features/ai/model-pick";
 import { ProviderRow } from "@/features/ai/provider-row";
 import { useProviders } from "@/features/ai/use-providers";
 import { AddAccount, useAccountSetup } from "@/features/ai/accounts";
-import { useMayConnectAI, useComputer } from "@/features/ai/where";
+import { useBusinessName, useMayConnectAI, useComputer } from "@/features/ai/where";
+
+import { choiceLabels } from "@/features/ai/catalogue";
+import { hasRoute } from "@/features/start/route";
+import { planName } from "@/features/start/plan-picker";
 
 function section(p: Provider) {
   if (p.custom && isCodexAccount(p) && p.state === "needs_sign_in" && !p.answered_at) return "unfinished";
@@ -38,9 +42,16 @@ function section(p: Provider) {
 /** Which AI Chausar may use, which one it uses, and what that has cost. */
 export function Ai() {
   const workspace = useWorkspace();
+  const server = useCurrentServer();
+  return <Connections key={JSON.stringify([server.id, server.url, server.login?.key, workspace.id])} />;
+}
+
+function Connections() {
+  const workspace = useWorkspace();
+  const business = useBusinessName();
   const may = useMayConnectAI();
   const usage = useHas("usage.summary");
-  const detect = useHas("providers.detect");
+  const canChoose = useHas("providers.set_default");
   const setup = useAccountSetup();
   const { query: parameters } = usePlace();
   const target = parameters.get("show");
@@ -48,10 +59,18 @@ export function Ai() {
   const [added, setAdded] = useState<string>();
   const [pick, setPick] = useState<Provider>();
   const program = added ?? parameters.get("program");
-  // A jump to a preference should not start discovery of local programs.
-  const { query, list, looking, look, error } = useProviders(
-    !!may && detect && !target && !renew && !program,
-  );
+  const reveal = (id: string) => {
+    setAdded(id);
+    // An already highlighted row may be off screen again.
+    if (program === id) document.getElementById("connection-" + id)?.focus();
+  };
+  // Opening settings reads saved connections. Each check targets one account.
+  const { query, list } = useProviders();
+  const names = choiceLabels(list);
+  // Disambiguate before filtering by access or status. Keep raw names for
+  // program disclosures and identity checks against the engine.
+  const display = list.map((p) => ({ ...p, name: names.get(p.id)! }));
+  const pickAccount = (p: Provider) => setPick(display.find((item) => item.id === p.id));
   const [account, requestAccount] = useState(false);
   const pc = useComputer();
   const [more, setMore] = useState(false);
@@ -59,8 +78,7 @@ export function Ai() {
   const [finding, setFinding] = useState(false);
   const discover = useLocalServerDiscovery();
   const accounts = may && usage ? usageAccounts(list) : [];
-  const mine = list.filter((p) => p.connected);
-  const hasNamedCodex = mine.some((p) => p.custom && isCodexAccount(p));
+  const mine = display.filter((p) => p.connected);
   // Some programs become connected as soon as sign-in starts. Moving the
   // row then would discard the browser code, cancel button and progress.
   // Pin only the section. Every fact and permission still comes from list.
@@ -92,6 +110,7 @@ export function Ai() {
   const rows = (group: ReturnType<typeof section>) =>
     list.filter((p) => (held?.active && held.id === p.id ? held.section : section(p)) === group);
   const absent = rows("install");
+  const hidden = absent.filter((p) => p.id !== program);
   const codex = absent.find((p) => p.id === "codex" && !p.custom);
   const group = (title: string, some: Provider[], plain = false) =>
     some.length > 0 && (
@@ -102,15 +121,16 @@ export function Ai() {
               key={JSON.stringify([workspace.id, p.id])}
               p={p}
               onSetup={onSetup}
-              onPick={hasNamedCodex && isCodexAccount(p) ? setPick : undefined}
+              onPick={canChoose ? pickAccount : undefined}
+              label={names.get(p.id)}
+              business={business}
               usageLabel={accounts.find((a) => a.provider.id === p.id)?.label}
               settings
               plain={plain}
               renew={!!may && p.connected && p.id === renew}
               focus={
                 may &&
-                ((p.kind === "program" && p.id === program) ||
-                  (held?.id === p.id && !held.active && held.section !== section(p)))
+                (p.id === program || (held?.id === p.id && !held.active && held.section !== section(p)))
               }
             />
           ))}
@@ -122,8 +142,56 @@ export function Ai() {
     <Load query={query}>
       {() => (
         <>
+          {may && pick && (
+            <DefaultAccount
+              account={pick}
+              list={display}
+              refreshing={query.isFetching}
+              close={() => setPick(undefined)}
+            />
+          )}
+          {may && !mine.length && target !== "default-ai" && (
+            <div className="mb-4 space-y-1 wrap-anywhere">
+              <h2 className="font-semibold">{t("Connect an AI")}</h2>
+              <p className="text-sm text-fg2">
+                {t(
+                  "Choose a program or an API key for {workspace}. Check the sign-in and cost before you connect.",
+                  { workspace: business },
+                )}
+              </p>
+            </div>
+          )}
+          {may && (mine.length > 0 || target === "default-ai") && (
+            <Usual
+              list={mine}
+              reveal={reveal}
+              refreshing={query.isFetching}
+              onPick={canChoose ? setPick : undefined}
+              business={business}
+            />
+          )}
           {may && (
             <div className="flex flex-wrap items-center gap-2">
+              {list.length > 0 && (
+                <Menu
+                  align="start"
+                  label={t("Find a connection")}
+                  trigger={
+                    <Button kind={mine.length ? "plain" : "primary"} icon={Search}>
+                      {t("Find a connection")}
+                    </Button>
+                  }
+                  items={list.map((p) => ({
+                    label: names.get(p.id)!,
+                    hint: p.connected
+                      ? p.state === "ready"
+                        ? (p.account ?? undefined)
+                        : undefined
+                      : planName(p),
+                    onSelect: () => reveal(p.id),
+                  }))}
+                />
+              )}
               {setup && (
                 <Button
                   icon={UserRoundPlus}
@@ -156,18 +224,21 @@ export function Ai() {
               <AccountGuide />
             </SettingTarget>
           )}
-          {may && error && !query.error && <ErrorNote error={error} onRetry={look} />}
+
           {group(t("Finish signing in"), rows("unfinished"))}
-          {group(hasNamedCodex ? t("Saved connections") : t("In use"), rows("saved"))}
-          {may && pick && <DefaultAccount account={pick} list={list} close={() => setPick(undefined)} />}
-          {may && (mine.length > 0 || target === "default-ai") && (
-            <Usual
-              key={workspace.id}
-              list={mine}
-              requested={target === "default-ai"}
-              onPick={hasNamedCodex ? setPick : undefined}
-            />
-          )}
+          {group(t("Saved connections"), rows("saved"))}
+          {group(t("Custom servers"), rows("server"))}
+          {group(pc.on, rows("here"))}
+          {group(t("With a key, paid for as it is used"), rows("key"), true)}
+          {group(t("To install"), more ? absent : absent.filter((p) => p.id === program))}
+          <div className="mb-6 flex flex-wrap items-center gap-2">
+            {may && !more && codex && codex.id !== program && <CodexCopies p={codex} />}
+            {hidden.length > 0 && !more && (
+              <Button onClick={() => setMore(true)}>
+                {t("Show {n} more to install", { n: hidden.length })}
+              </Button>
+            )}
+          </div>
           {may && (
             <SettingTarget name="chat-summaries" className="empty:hidden">
               <ChatSummarySettings />
@@ -176,24 +247,6 @@ export function Ai() {
           <SettingTarget name="approval-review" className="mb-10 last:mb-0 empty:hidden">
             <AutomaticReview providers={list} />
           </SettingTarget>
-          {group(t("Custom servers"), rows("server"))}
-          {group(pc.on, rows("here"))}
-          {group(t("With a key, paid for as it is used"), rows("key"), true)}
-          {group(t("To install"), more ? absent : absent.filter((p) => p.id === program))}
-          <div className="flex flex-wrap items-center gap-2">
-            {may && !more && codex && <CodexCopies p={codex} />}
-            {absent.length > 0 && !more && (
-              <Button onClick={() => setMore(true)}>
-                {t("Show {n} more to install", { n: absent.length })}
-              </Button>
-            )}
-
-            {looking && (
-              <span className="ml-1 flex items-center gap-2 text-sm text-mute" role="status">
-                <Spinner /> {pc.looking}
-              </span>
-            )}
-          </div>
           {may && account && setup && (
             <AddAccount
               key={`add-account:${workspace.id}`}
@@ -206,6 +259,7 @@ export function Ai() {
             <AddOwn
               key={`add-own:${workspace.id}`}
               initial={adding === true ? undefined : adding}
+              onAdded={setAdded}
               onClose={() => setAdding(undefined)}
             />
           )}
@@ -228,66 +282,106 @@ export function Ai() {
 /** What agents use when nothing else was chosen for them, and what to try when it fails. */
 function Usual({
   list,
-  requested,
+  reveal,
+  refreshing,
+  business,
   onPick,
 }: {
   list: Provider[];
-  requested: boolean;
+  reveal: (id: string) => void;
+  refreshing: boolean;
+  business: string;
   onPick?: (p: Provider) => void;
 }) {
   const choices = useOp("providers.choices", {}, { topics: ["providers"] });
-  const choose = useAction("providers.set_default", {
-    quiet: true,
-    onSuccess: () => choices.refetch(),
-  });
-  // With only one in use there was nothing to choose, so the engine names it on the AI itself.
-  const now = choices.data?.default ?? { provider_id: list.find((p) => p.default)?.id };
-  const ready = list.filter((p) => works(p) || (p.connected && p.id === now.provider_id));
+  const rule = useOp("agents.required_ai", {}, { topics: ["agents", "workspaces"] });
+  const choose = useDefaultChoice();
+  const marked = list.find((p) => p.default);
+  const now = choices.data?.default ?? { provider_id: marked?.id };
+  const current = list.find((p) => p.id === now.provider_id);
+  const ready = list.filter((p) => works(p) || p === current);
   const spare = choices.data?.fallback ?? [];
-  const others = ready.filter((p) => p.id !== now.provider_id && p.works_here !== false);
+  const busy = choose.pending || refreshing || choices.isFetching;
   if (choices.error) return <ErrorNote error={choices.error} onRetry={() => void choices.refetch()} />;
-  if (!choices.data || (!ready.length && !spare.length))
-    return requested && !choices.isPending ? (
-      <SettingTarget name="default-ai" className="mb-10">
-        <p className="text-fg2">{t("No default AI is available here. Review your connections first.")}</p>
-        <Link className="text-accent-text underline" to="/settings/ai">
-          {t("Connect an AI")}
-        </Link>
-      </SettingTarget>
-    ) : null;
+  if (!choices.data) return null;
+  // Never substitute the first usable account when these two reads disagree.
+  if (now.provider_id && (!current || current !== marked || (!choices.data.default && list.length !== 1)))
+    return (
+      <div className="mb-4 space-y-2">
+        <p role="alert">{t("The usual AI changed. Check the account before choosing again.")}</p>
+        <Button busy={busy} onClick={choose.refresh}>
+          {t("Check again")}
+        </Button>
+      </div>
+    );
+  const available = current && works(current);
+  const route = available && hasRoute(current, now);
   return (
-    <SettingTarget name="default-ai" className="mb-10">
+    <SettingTarget name="default-ai" className="mb-6">
       <Section title={t("What agents use")}>
-        <div className="flex flex-col gap-4 pt-2">
-          {ready.find((p) => p.id === now.provider_id && !works(p)) && (
-            <p className="text-sm text-fg2" role="status">
-              {t("The usual AI can’t work here. Check its connection and access, or choose another account.")}
+        <div className="flex flex-col gap-3 pt-2 text-sm wrap-anywhere">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium">{t("Workspace: {name}", { name: business })}</p>
+            {route && !busy && (
+              <Button asChild size="sm">
+                <Link to="/chat/new">{t("Start a chat")}</Link>
+              </Button>
+            )}
+          </div>
+          {rule.error ? (
+            <ErrorNote error={rule.error} onRetry={() => void rule.refetch()} />
+          ) : (
+            rule.data?.choice && (
+              <Link className="text-accent-text underline" to="/settings/ai-recipients">
+                {t("A server rule overrides the default for agents. See which account they use.")}
+              </Link>
+            )
+          )}
+          {!current ? (
+            <p role="status">
+              {ready.length
+                ? t("No AI is chosen.")
+                : t("No default AI is available here. Review your connections first.")}
             </p>
+          ) : !available ? (
+            <p role="status">
+              {t("The usual AI can’t work here. Check its connection and access, or choose another account.")}{" "}
+              <button type="button" className="text-accent-text underline" onClick={() => reveal(current.id)}>
+                {t("Review {name}", { name: current.name })}
+              </button>
+            </p>
+          ) : (
+            !route && (
+              <p role="status">
+                {t("Check the usual model for {name} in AI settings before starting a chat.", {
+                  name: current.name,
+                })}
+              </p>
+            )
           )}
-          <p className="text-sm text-fg2">
-            {t("This choice applies across workspaces when no other AI is selected.")}
-          </p>
-          {choose.error && <ErrorNote error={choose.error} />}
+          {choose.error}
           {ready.length > 0 && (
-            <ModelPick
-              disabled={choose.isPending}
-              value={now}
-              list={ready}
-              accountDetails={!!onPick}
-              onChange={(v) => {
-                const account = ready.find((p) => p.id === v.provider_id);
-                if (!account || !works(account)) return;
-                if (onPick && account.id !== now.provider_id && isCodexAccount(account))
-                  return onPick(account);
-                choose.mutate({
-                  id: account.id,
-                  model: v.model ?? undefined,
-                  effort: v.effort ?? undefined,
-                });
-              }}
-            />
+            <>
+              <ModelPick
+                disabled={busy || !onPick}
+                value={now}
+                list={ready}
+                accountDetails
+                onChange={(v) => {
+                  const account = ready.find((p) => p.id === v.provider_id);
+                  if (!account || !works(account) || !onPick) return;
+                  // Let the select finish its Enter key and return focus before
+                  // mounting the dialog, whose first control is Close.
+                  if (account !== current) return requestAnimationFrame(() => onPick(account));
+                  if (hasRoute(account, v)) choose.submit(account, v);
+                }}
+              />
+              <p className="text-fg2">
+                {t("This choice applies across workspaces when no other AI is selected.")}
+              </p>
+            </>
           )}
-          {(others.length > 0 || spare.length > 0) && (
+          {(ready.some((p) => p !== current) || spare.length > 0) && (
             <Backups list={list} saved={spare} primary={now.provider_id} settings={choices.data} />
           )}
         </div>

@@ -216,7 +216,7 @@ it("keeps the same settings dialog when sign-in connects a program before it ans
   await click("Cancel");
   await act(async () => check.resolve([{ ...program, state: "off", fix: null }]));
   expect(dialog()).toBeUndefined();
-  expect(host.textContent).toContain("In use");
+  expect(host.textContent).toContain("Saved connections");
   expect(host.ownerDocument.activeElement.tagName).toBe("LI");
   expect(host.ownerDocument.activeElement.textContent).toContain("Sample");
   expect(session.call.mock.calls.map(([op]) => op)).toEqual([

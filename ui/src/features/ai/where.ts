@@ -1,6 +1,12 @@
-import { useCurrentServer } from "@/engine";
+import { workspaceName } from "@/engine/workspace-name";
+import { useCurrentServer, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { useMay } from "@/shell/role";
+
+/** Match the switcher even when two shops have the same name. */
+export function useBusinessName() {
+  return workspaceName(useWorkspace(), useOp("workspaces.list", {}).data);
+}
 
 /**
  * Whether this window is on the computer the engine runs on. In a browser or on a phone elsewhere,

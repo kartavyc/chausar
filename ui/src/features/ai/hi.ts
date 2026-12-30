@@ -1,6 +1,20 @@
 import { copiesHi } from "./copies-hi";
 
 export const hi = {
+  "One short test may cost money.": "एक छोटे परीक्षण के पैसे लग सकते हैं।",
+  "Choose a program or an API key for {workspace}. Check the sign-in and cost before you connect.":
+    "{workspace} के लिए प्रोग्राम या API कुंजी चुनें। जोड़ने से पहले साइन इन और खर्च जाँच लें।",
+  "{name} is set up, but no model has answered yet.":
+    "{name} सेट अप हो गया है, पर अभी किसी मॉडल ने जवाब नहीं दिया है।",
+  "Choose a listed model before saving.": "सहेजने से पहले सूची से एक मॉडल चुनें।",
+  "Workspace access and approvals stay the same.": "कार्यक्षेत्र की पहुँच और मंज़ूरियाँ नहीं बदलेंगी।",
+  "Find a connection": "कनेक्शन खोजें",
+  "Connection details": "कनेक्शन की जानकारी",
+  "1 model listed": "सूची में 1 मॉडल",
+  "{n} models listed": "सूची में {n} मॉडल",
+  "Check failed": "जाँच नहीं हो सकी",
+  "A server rule overrides the default for agents. See which account they use.":
+    "एजेंटों के लिए सर्वर का नियम डिफ़ॉल्ट से पहले लागू होता है। देखें कि वे कौन सा खाता इस्तेमाल करते हैं।",
   "Automatic choice is on": "अपने आप खाता चुनना चालू है",
   "Automatic choice is off": "अपने आप खाता चुनना बंद है",
   "No approved account has a current reading with room left. Choose an AI in the chat to continue.":

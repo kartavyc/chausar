@@ -5,7 +5,7 @@ import type { UsageRow, Span, Workspace } from "@/contracts";
 import { useCurrentServer, useHas, useOp, useWorkspace } from "@/engine";
 import { t, tn } from "@/i18n";
 import { Button, ErrorNote, Field, Input, Load, Segmented, Select, Waiting, count, useNow } from "@/kit";
-import { useQueryValue } from "@/shell/router";
+import { Link, useQueryValue } from "@/shell/router";
 import { Trend, tokens } from "./usage-trend";
 import { csv } from "@/kit/view/cells";
 import { useAgents } from "@/features/agents/use-agents";
@@ -38,6 +38,7 @@ function Report({ ws }: { ws: Workspace }) {
   const [period, setPeriod] = useState<Period>("last30");
   const [provider, setProvider] = useQueryValue("provider");
   const available = useHas("providers.list");
+  const canConnect = useHas("providers.connect");
   // Account checks can change without an event. Read saved windows at most
   // once every five minutes between events, never run detection on a timer.
   const accounts = useOp("providers.list", {}, { enabled: available, every: 300_000 });
@@ -163,7 +164,15 @@ function Report({ ws }: { ws: Workspace }) {
       </div>
       {account && (
         <p className="text-sm text-fg2">
-          {t("Recorded use can include earlier sign-ins on this connection.")}
+          {t("Recorded use can include earlier sign-ins on this connection.")}{" "}
+          {canConnect && (
+            <Link
+              className="text-accent-text underline wrap-anywhere"
+              to={"/settings/ai?" + new URLSearchParams({ program: account.provider.id })}
+            >
+              {t("Review {name}", { name: account.label })}
+            </Link>
+          )}
         </p>
       )}
       {!!focus.length && (

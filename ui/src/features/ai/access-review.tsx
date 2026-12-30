@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { asError, EngineError, type Provider, useCall, useWorkspace } from "@/engine";
+import { asError, EngineError, type Provider, useCall } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Dialog } from "@/kit";
 import { continuity, impact } from "./continuity";
+import { useBusinessName } from "./where";
 import { said } from "./said";
 
 type Disclosure = {
   name: string;
+  label?: string;
   warning: string;
   impact?: string;
   note?: string | null;
@@ -22,9 +24,19 @@ type Attempt = {
   submit: <T>(send: () => Promise<T>) => Promise<T>;
 };
 
-function AccessReview({ name, warning, note, account, action, opener, answer, impact }: Decision) {
+function AccessReview({
+  name,
+  label = name,
+  warning,
+  note,
+  account,
+  action,
+  opener,
+  answer,
+  impact,
+}: Decision) {
   const cancel = useRef<HTMLButtonElement>(null);
-  const workspace = useWorkspace();
+  const workspace = useBusinessName();
   const grant = action === "allow";
   const signingIn = action === "sign_in";
   return (
@@ -38,10 +50,10 @@ function AccessReview({ name, warning, note, account, action, opener, answer, im
       returnTo={opener}
       title={
         grant
-          ? t("Allow {name} in {workspace}?", { name, workspace: workspace.name })
+          ? t("Allow {name} in {workspace}?", { name: label, workspace })
           : signingIn
-            ? t("Before you sign in to {name}", { name })
-            : t("Before you connect {name}", { name })
+            ? t("Before you sign in to {name}", { name: label })
+            : t("Before you connect {name}", { name: label })
       }
       about={warning ? said(name, warning) : undefined}
       width="sm"
@@ -154,7 +166,7 @@ function providerIdentity(p: Provider) {
   ]);
 }
 
-export function useProviderAccess(p: Provider, allowed: boolean) {
+export function useProviderAccess(p: Provider, allowed: boolean, label?: string) {
   const { run, call, ...ui } = useAccessAttempt(providerIdentity(p), allowed);
   const client = useQueryClient();
   const changed = (connection = false) => {
@@ -182,6 +194,7 @@ export function useProviderAccess(p: Provider, allowed: boolean) {
         if (
           !(await review({
             name,
+            label,
             warning: disclosure || "",
             impact: effects,
             note: grant ? undefined : note,
