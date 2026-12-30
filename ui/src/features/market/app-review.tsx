@@ -13,6 +13,7 @@ import { Button, Dialog, Field, Select, Waiting } from "@/kit";
 import { openPanel } from "@/shell/panel";
 import {
   AccountNotice,
+  CheckTools,
   endedReview,
   RemoveAccount,
   useAccountActions,
@@ -51,7 +52,6 @@ export function AppReview({
   const matches = webAccounts(accounts, ws.id).filter((s) =>
     target.account ? s.id === target.account && s.transport.url === url : sameAddress(s.transport.url, url),
   );
-  const actions = useAccountActions(open, refresh);
   // Never follow a replacement by title or by address after the review opened.
   const [chosen, choose] = useState(
     target.account ??
@@ -59,6 +59,7 @@ export function AppReview({
   );
   const server = matches.find((s) => s.id === chosen);
 
+  const actions = useAccountActions(open, refresh, unavailable ? undefined : server);
   const handoff = useSignInReturn(JSON.stringify([open, unavailable, chosen, server?.enabled, url]));
   const host = new URL(url).hostname;
   const show = (id: string) => {
@@ -212,8 +213,7 @@ function FollowThrough({
     !!server.asking ||
     server.restricted ||
     (server.offered && (!server.offered.assigned || !server.offered.current));
-  const ready =
-    !server.reconnect_epoch && !blocked && !needsLogin && !busy && !failed && server.state === "ready";
+  const ready = !server.reconnect_epoch && !blocked && !needsLogin && !failed && server.state === "ready";
   const needsClient = guide?.web && needsRegisteredApp(guide.id) && !server.own_client;
   const signInHere = !needsClient && Boolean(mayStart(server, plan, ws.id));
   const manage = (
@@ -269,16 +269,7 @@ function FollowThrough({
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            {!needsLogin && (
-              <Button
-                kind={ready ? "plain" : "primary"}
-                busy={actions.busy?.intent === "check"}
-                disabled={busy}
-                onClick={() => void actions.run(server, "check")}
-              >
-                {ready ? t("Check again") : t("Check tools")}
-              </Button>
-            )}
+            {!needsLogin && <CheckTools server={server} actions={actions} ready={ready} />}
             {!server.signed_in && !hasKey && (needsLogin || failed || server.state === "failed") && (
               <Button
                 kind={needsLogin ? "primary" : "plain"}
@@ -307,6 +298,7 @@ function FollowThrough({
             <ToolSelection s={server} disabled={busy} refresh={async () => refresh()} />
           )}
           {ready &&
+            !busy &&
             (server.tools.length ? (
               <AppChat server={server} example={guide?.example} />
             ) : (

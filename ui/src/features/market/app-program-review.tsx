@@ -15,6 +15,7 @@ import { openPanel } from "@/shell/panel";
 import { localAccounts, type LocalAccount } from "./app-catalog";
 import {
   AccountNotice,
+  CheckTools,
   endedReview,
   RemoveAccount,
   useAccountActions,
@@ -64,7 +65,6 @@ export function AppProgramReview({
   onManage?: (id: string) => void;
 }) {
   const ws = useWorkspace();
-  const actions = useAccountActions(open, refresh);
   const here = localAccounts(accounts, ws.id);
   const matches = here.filter((s) => (!account || s.id === account) && matchesProgram(program, s));
   const [chosen, setChosen] = useState(() => {
@@ -79,6 +79,7 @@ export function AppProgramReview({
   const server = matches.find(
     (s) => s.id === chosen?.id && chosen.config && sameLocalTransport(s.transport, chosen.config),
   );
+  const actions = useAccountActions(open, refresh, unavailable ? undefined : server);
   const needs = serviceNeeds(service.id);
   const task = taskFor(service.name);
   const example = task ? t(task.example) : taskSuggestion(service.category);
@@ -421,8 +422,7 @@ function LocalFollowThrough({
   const withdrawn = server.offered && (!server.offered.assigned || !server.offered.current);
   const launcher = packageLauncher(server.transport.command);
   const blocked = !server.enabled || !!server.asking || server.restricted || withdrawn || launcher;
-  const ready =
-    !blocked && !missingKey && !refreshing && !actions.busy && !failed && server.state === "ready";
+  const ready = !blocked && !missingKey && !failed && server.state === "ready";
   const failure =
     canReviewStartup(server) && server.state === "failed"
       ? (startupRecovery(server.last_error) ?? previousStartupFailure)
@@ -469,14 +469,7 @@ function LocalFollowThrough({
             {t("Checking starts this local program to ask for its tool list. It does not run tools.")}
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button
-              kind={ready ? "plain" : "primary"}
-              busy={actions.busy?.intent === "check"}
-              disabled={refreshing || !!actions.busy}
-              onClick={() => void actions.run(server, "check")}
-            >
-              {ready ? t("Check again") : t("Check tools")}
-            </Button>
+            <CheckTools server={server} actions={actions} ready={ready} />
           </div>
           {failed && !failure && (
             <p role="alert">{t("Could not check tools. Review the program settings before trying again.")}</p>
@@ -489,6 +482,8 @@ function LocalFollowThrough({
             />
           )}
           {ready &&
+            !refreshing &&
+            !actions.busy &&
             (server.tools.length ? (
               <AppChat server={server} example={example} />
             ) : (

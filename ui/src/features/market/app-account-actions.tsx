@@ -28,13 +28,17 @@ type Outcome = {
 };
 type Intent = "check" | "remove";
 
-export function useAccountActions(open: boolean, refresh: () => void) {
+export function useAccountActions(open: boolean, refresh: () => void, server?: McpServer) {
   const ws = useWorkspace();
   const call = useCall();
   const [outcome, set] = useState<Outcome>();
   const [busy, setBusy] = useState<{ id: string; intent: Intent }>();
   const current = useRef<symbol | null>(null);
   const pending = useRef(false);
+  const displayed = useRef(server);
+  useLayoutEffect(() => {
+    displayed.current = server;
+  }, [server]);
   useLayoutEffect(() => {
     current.current = open ? Symbol() : null;
     return () => {
@@ -98,6 +102,8 @@ export function useAccountActions(open: boolean, refresh: () => void) {
         : await call("connections.get", { id });
       if (current.current !== review) return;
       if (!sameReview(row, latest)) return result("changed");
+      // The background list may already have replaced the row while this read was in flight.
+      if (webOrLocal && intent === "check" && !sameReview(row, displayed.current)) return result("changed");
       if (intent === "remove") {
         // Never fall back to an id-only removal or silently adopt a newer review.
         if (!removal_review) return result("changed");
@@ -162,6 +168,29 @@ export function AccountNotice({ actions, close }: { actions: AccountActions; clo
 export function endedReview(actions: AccountActions) {
   const kind = actions.outcome?.kind;
   return kind === "removed" || kind === "uncertain" || kind === "changed";
+}
+
+// A list refresh must not disable the button between press and release.
+// Each click reads the saved server independently before starting it.
+export function CheckTools({
+  server,
+  actions,
+  ready,
+}: {
+  server: McpServer;
+  actions: AccountActions;
+  ready: boolean;
+}) {
+  return (
+    <Button
+      kind={ready ? "plain" : "primary"}
+      busy={actions.busy?.intent === "check"}
+      disabled={!!actions.busy}
+      onClick={() => void actions.run(server, "check")}
+    >
+      {ready ? t("Check again") : t("Check tools")}
+    </Button>
+  );
 }
 
 export function RemoveAccount({
