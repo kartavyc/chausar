@@ -22,7 +22,15 @@ export function useComputerSessions(): UseQueryResult<Output<"computer.sessions"
     "computer.sessions",
     {},
     {
-      topics: ["computer_control", "computer_apps", "computer_views", "workspaces", "devices", "holds"],
+      topics: [
+        "settings",
+        "computer_control",
+        "computer_apps",
+        "computer_views",
+        "workspaces",
+        "devices",
+        "holds",
+      ],
       enabled: !!owner,
     },
   );

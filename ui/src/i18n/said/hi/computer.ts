@@ -165,6 +165,8 @@ export const hi: Words = {
     "कंप्यूटर की अनुमति बदली है। सेटिंग में कंप्यूटर नियंत्रण जाँचें।",
   "Computer tasks need the owner’s own request in an unshared workspace.":
     "कंप्यूटर के काम का अनुरोध मालिक खुद ऐसे वर्कस्पेस में करें जो साझा न हो।",
+  "Show active agent names in the computer menu": "कंप्यूटर मेन्यू में काम कर रहे एजेंटों के नाम दिखाएँ",
+  "Only the owner on this computer can change the menu.": "इस कंप्यूटर पर सिर्फ़ मालिक मेन्यू बदल सकते हैं।",
   "Show active computer tasks across workspaces": "सभी वर्कस्पेस में कंप्यूटर पर चल रहे काम दिखाएँ",
   "Start a new task in a workspace with no other readers or unused invitations.":
     "ऐसे वर्कस्पेस में नया काम शुरू करें जिसमें दूसरे पाठक या अप्रयुक्त निमंत्रण न हों।",

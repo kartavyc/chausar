@@ -369,6 +369,11 @@ fn tie(c: &Connection, id: &str) -> Result<Option<Tie>> {
 pub(crate) fn register(s: &mut Setup) {
     s.ties(tie);
     s.subscribe("agents.device_access", &["devices"], DeviceChanged);
+    s.provide(Arc::new(chausar_kernel::kernel::ComputerAgentName(|db, ws, id| {
+        Ok(db
+            .query_row("SELECT name FROM agents WHERE workspace_id=? AND id=?", [ws, id], |row| row.get(0))
+            .optional()?)
+    })));
     s.provide(Arc::new(AgentInWorkspace(|c, ws, id| {
         Ok(c.prepare_cached("SELECT 1 FROM agents WHERE workspace_id=? AND id=?")?.exists([ws, id])?)
     })));

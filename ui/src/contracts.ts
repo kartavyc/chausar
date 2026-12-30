@@ -3751,6 +3751,7 @@ export type ComputerReview = {
 
 export type ComputerSessions = {
   active: ComputerUse[];
+  tray_names?: boolean | null;
   handoff: HandoffStatus;
   view_role: ViewRole;
   view?: WindowView | null;
@@ -3778,8 +3779,13 @@ export type ComputerTaskStarted = {
   run_id: string;
 };
 
+export type ComputerTrayNames = {
+  enabled: boolean;
+};
+
 export type ComputerUse = {
   workspace_id: string;
+  tray_agent?: string | null;
   /** A native menu action can be bound to the session the owner saw. */
   revision?: number;
   reading_window?: boolean;
@@ -24795,6 +24801,8 @@ export interface Ops {
   "computer.send": { input: SendIn; output: Done3 };
   /** Show active computer tasks across workspaces (read) */
   "computer.sessions": { input: Empty3; output: ComputerSessions };
+  /** Show active agent names in the computer menu (admin) */
+  "computer.set_tray_names": { input: ComputerTrayNames; output: Done };
   /** Fill in a control (act) */
   "computer.set_value": { input: ActIn; output: Done3 };
   /** Point at a control (read) */

@@ -112,6 +112,9 @@ pub struct SharedPage(pub fn(&Connection, &str, &str, &str, u32) -> Result<bool>
 /// the device was disconnected between scheduling and execution.
 pub struct ComputerOrigin(pub fn(&Connection, &str, &Actor) -> Result<bool>);
 
+/// Resolve only the display name of a current agent in the named workspace.
+pub struct ComputerAgentName(pub fn(&Connection, &str, &str) -> Result<Option<String>>);
+
 /// Agents check every chat before an unused browser tab is retired.
 pub struct BrowserAgentBusy(pub fn(&Connection, &str, &str) -> Result<bool>);
 

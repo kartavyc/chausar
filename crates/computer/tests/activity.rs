@@ -160,3 +160,28 @@ async fn approval_before_stop_does_not_survive_a_new_session_in_the_same_app() {
     assert!(app.did().is_empty(), "{:?}", app.did());
     k.shutdown().await;
 }
+
+#[tokio::test]
+async fn names_are_a_local_choice_and_disappear_at_handover() {
+    let app = mail();
+    let (k, owner, agent) = fresh(&app, Autonomy::Autonomous).await;
+    let op = "computer.set_tray_names";
+    for caller in [agent.clone(), owner.clone().with_paired(true), owner.clone().with_local_script()] {
+        assert!(caller.call(op, json!({"enabled":true})).await.is_err());
+    }
+    let list = || owner.call("computer.sessions", json!({}));
+    let unnamed = list().await.unwrap();
+    assert_eq!(unnamed["tray_names"], false);
+    assert!(unnamed["active"][0].get("tray_agent").is_none());
+    owner.call(op, json!({"enabled":true})).await.unwrap();
+    assert_eq!(list().await.unwrap()["active"][0]["tray_agent"], "Fixture helper");
+    if let Ok(remote) = owner.clone().with_paired(true).call("computer.sessions", json!({})).await {
+        assert!(remote.get("tray_names").is_none());
+        assert!(!remote.to_string().contains("Fixture helper"));
+    }
+    agent.call("computer.hand_over", json!({"reason":"Review this step."})).await.unwrap();
+    assert!(list().await.unwrap()["active"][0].get("tray_agent").is_none());
+    owner.call(op, json!({"enabled":false})).await.unwrap();
+    assert_eq!(list().await.unwrap()["tray_names"], false);
+    k.shutdown().await;
+}

@@ -12969,6 +12969,10 @@
       "crate": "dashboards"
     },
     {
+      "text": "Only the owner on this computer can change the menu.",
+      "crate": "computer"
+    },
+    {
       "text": "Only the owner on this computer can change who manages other agents.",
       "crate": "agents"
     },
@@ -18215,6 +18219,10 @@
     {
       "text": "Show a table, chart or form",
       "crate": "agents"
+    },
+    {
+      "text": "Show active agent names in the computer menu",
+      "crate": "computer"
     },
     {
       "text": "Show active computer tasks across workspaces",

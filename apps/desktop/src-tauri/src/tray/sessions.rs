@@ -15,6 +15,7 @@ pub(super) struct Reading {
 pub(super) struct Session {
     pub workspace: String,
     person: bool,
+    name: Option<String>,
     pub revision: Option<i64>,
 }
 
@@ -78,7 +79,12 @@ impl Reading {
                     agents.insert(id.to_owned(), revision);
                 }
                 if sessions.len() < LIMIT {
-                    sessions.push(Session { workspace: id.into(), person, revision });
+                    let name = if status["tray_names"] == true && !person && revision.is_some() {
+                        row["tray_agent"].as_str().map(menu_name).filter(|n| !n.is_empty())
+                    } else {
+                        None
+                    };
+                    sessions.push(Session { workspace: id.into(), person, revision, name });
                 }
             }
         }
@@ -109,7 +115,8 @@ impl Session {
         };
         // Even a verified workspace name can identify a client on a shared display.
         let title = if hindi { "सत्र" } else { "Session" };
-        format!("{title} {} · {state}", index + 1)
+        let identity = self.name.as_ref().map(|n| format!(" · {n}")).unwrap_or_default();
+        format!("{title} {}{identity} · {state}", index + 1)
     }
 }
 
@@ -192,6 +199,20 @@ mod tests {
         assert_eq!(reading.sessions.len(), 2);
         assert_eq!(reading.sessions[0].label(0, false), "Session 1 · An agent is in control");
         assert_eq!(reading.sessions[1].label(1, true), "सत्र 2 · आपको सौंपा गया");
+    }
+
+    #[test]
+    fn agent_names_are_opt_in_and_only_shown_during_verified_control() {
+        let mut status = json!({"view_role":"host","starts":1,"active":[{"workspace_id":"shop","state":"agent","revision":2,"tray_agent":"A&B\nAccounts"}]});
+        let label = |s: &Value| {
+            Reading::read(s, || Some(json!([{"id":"shop","state":"active"}]))).unwrap().sessions[0]
+                .label(0, false)
+        };
+        assert!(!label(&status).contains("Accounts"));
+        status["tray_names"] = json!(true);
+        assert!(label(&status).contains("A&&B Accounts"));
+        status["active"][0]["state"] = json!("person");
+        assert!(!label(&status).contains("Accounts"));
     }
 
     #[test]

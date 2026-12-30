@@ -80,6 +80,8 @@ function LocalSettings() {
   const ws = useWorkspace();
   const elsewhere = sessions.data?.active.some((item) => item.workspace_id !== ws.id);
   const stop = useAction("computer.stop");
+  const tray = useAction("computer.set_tray_names");
+  const canName = useHas("computer.set_tray_names");
   const reset = useAction("computer.reset", { quiet: true });
   const take = useAction("computer.hand_over", { quiet: true });
   const back = useAction("computer.hand_back", { quiet: true });
@@ -227,6 +229,24 @@ function LocalSettings() {
                 </p>
               ) : null}
             </div>
+            {canName &&
+              typeof sessions.data?.tray_names === "boolean" &&
+              window.__CHAUSAR__?.platform === "desktop" && (
+                <Row
+                  title={t("Show active agent names in the computer menu")}
+                  sub={t(
+                    "Anyone looking at the menu can see the name. Leave this off to show session numbers only.",
+                  )}
+                  meta={
+                    <Switch
+                      checked={sessions.data.tray_names}
+                      disabled={tray.isPending}
+                      label={t("Show active agent names in the computer menu")}
+                      onChange={(enabled) => tray.mutate({ enabled })}
+                    />
+                  }
+                />
+              )}
             {!elsewhere && <ComputerHost />}
             {s.permissions.platform === "macos" ? (
               <MacPermissions

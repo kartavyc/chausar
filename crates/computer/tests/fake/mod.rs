@@ -355,6 +355,9 @@ impl Module for Swap {
     }
     fn register(&self, s: &mut Setup) {
         s.provide(Arc::new(Native(Box::new(self.0.clone()))));
+        s.provide(Arc::new(chausar_kernel::kernel::ComputerAgentName(|_, _, id| {
+            Ok((id == "agt_1").then(|| "Fixture helper".into()))
+        })));
         let l = self.1;
         s.autonomy(move |_, _, _| Ok(l));
     }

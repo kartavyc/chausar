@@ -17,6 +17,8 @@ struct Starts(AtomicU64);
 #[derive(Serialize, JsonSchema)]
 struct ComputerUse {
     workspace_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tray_agent: Option<String>,
     /// A native menu action can be bound to the session the owner saw.
     #[serde(default)]
     revision: i64,
@@ -29,6 +31,8 @@ struct ComputerUse {
 #[derive(Serialize, JsonSchema)]
 struct ComputerSessions {
     active: Vec<ComputerUse>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tray_names: Option<bool>,
     handoff: crate::handoff::HandoffStatus,
     view_role: crate::view::ViewRole,
     view: Option<crate::view::WindowView>,
@@ -325,36 +329,86 @@ pub(crate) fn watch(k: Kernel) {
     });
 }
 
+const TRAY_NAMES: &str = "experiments.computer.tray_names";
+
+#[derive(serde::Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ComputerTrayNames {
+    enabled: bool,
+}
+
+fn local_owner(c: &Ctx) -> bool {
+    c.is_host_owner() && !c.is_local_script() && c.model_request().is_none() && c.approval().is_none()
+}
+
 pub(crate) fn register(s: &mut Setup) {
+    s.ops.add(
+        Op::new(
+            chausar_kernel::Effect::Admin,
+            "computer.set_tray_names",
+            "Show active agent names in the computer menu",
+        )
+        .owner_only()
+        .ui_only()
+        .discover_when(local_owner),
+        |c: Ctx, i: ComputerTrayNames| async move {
+            if !local_owner(&c) {
+                return Err(Error::new(Code::Denied, "Only the owner on this computer can change the menu."));
+            }
+            c.write(|tx| {
+                chausar_kernel::base::set_setting(tx, TRAY_NAMES, &json!(i.enabled))?;
+                Ok(DONE)
+            })
+        },
+    );
+
     s.provide(Arc::new(Starts::default()));
     s.ops.add(
         Op::read("computer.sessions", "Show active computer tasks across workspaces").ui_only(),
         |c: Ctx, _: Empty| async move {
-            let mut active = c.read(|db| {
+            let (mut active, tray_names) = c.read(|db| {
+                let names = if local_owner(&c) {
+                    Some(chausar_kernel::base::setting(db, TRAY_NAMES)? == Some(json!(true)))
+                } else {
+                    None
+                };
+                let resolver = if names == Some(true) {
+                    c.k.ext::<chausar_kernel::kernel::ComputerAgentName>()
+                } else {
+                    None
+                };
                 let mut q = db.prepare(
-                    "SELECT w.id,w.name,c.state,c.app,c.revision FROM computer_control c
+                    "SELECT w.id,w.name,c.state,c.app,c.revision,c.agent_id FROM computer_control c
                      JOIN workspaces w ON w.id=c.workspace_id
                      WHERE c.state IN ('agent','person') ORDER BY c.updated_at DESC,w.id",
                 )?;
-                Ok(q.query_map([], |r| {
-                    Ok(ComputerUse {
-                        reading_window: crate::task::window::reading(
-                            &c.k,
-                            &r.get::<_, String>(0)?,
-                            r.get(4)?,
-                        ),
-                        workspace_id: r.get(0)?,
-                        revision: r.get(4)?,
-                        workspace: r.get(1)?,
-                        state: chausar_kernel::enum_col(r, "state")?,
-                        app: r
-                            .get::<_, Option<String>>(3)?
-                            .as_deref()
-                            .and_then(crate::activity::name)
-                            .map(str::to_owned),
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?)
+                let active = q
+                    .query_map([], |r| {
+                        Ok(ComputerUse {
+                            tray_agent: match (resolver.as_ref(), r.get::<_, Option<String>>(5)?) {
+                                (Some(resolve), Some(id)) if r.get::<_, String>(2)? == "agent" => {
+                                    (resolve.0)(db, &r.get::<_, String>(0)?, &id).ok().flatten()
+                                }
+                                _ => None,
+                            },
+                            reading_window: crate::task::window::reading(
+                                &c.k,
+                                &r.get::<_, String>(0)?,
+                                r.get(4)?,
+                            ),
+                            workspace_id: r.get(0)?,
+                            revision: r.get(4)?,
+                            workspace: r.get(1)?,
+                            state: chausar_kernel::enum_col(r, "state")?,
+                            app: r
+                                .get::<_, Option<String>>(3)?
+                                .as_deref()
+                                .and_then(crate::activity::name)
+                                .map(str::to_owned),
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok((active, names))
             })?;
             let access = crate::desktop::Access::start(&c).map(|_| ());
             let starts = c.k.ext::<Starts>().map_or(0, |s| s.0.load(Ordering::Relaxed));
@@ -373,10 +427,12 @@ pub(crate) fn register(s: &mut Setup) {
             if private {
                 for task in &mut active {
                     task.app = None;
+                    task.tray_agent = None;
                 }
                 view = None;
             }
             Ok(ComputerSessions {
+                tray_names,
                 active,
                 handoff: crate::handoff::status(&c)?,
                 starts,

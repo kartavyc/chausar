@@ -1,4 +1,7 @@
 export const hi = {
+  "Show active agent names in the computer menu": "कंप्यूटर मेन्यू में काम कर रहे एजेंटों के नाम दिखाएँ",
+  "Anyone looking at the menu can see the name. Leave this off to show session numbers only.":
+    "मेन्यू देखने वाले किसी भी व्यक्ति को नाम दिखेगा। सिर्फ़ सत्र संख्या दिखाने के लिए इसे बंद रखें।",
   "Work from linked devices": "जुड़े डिवाइसों से आया काम",
   "Refresh linked device activity": "जुड़े डिवाइसों की गतिविधि फिर से देखें",
   "Last 30 days. Agents work on the server. Chat and file requests give them no control of linked devices.":
