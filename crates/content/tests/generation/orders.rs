@@ -456,3 +456,6 @@ async fn changed_workflow_quote_shows_the_new_cost_and_returns_it_without_an_ord
     assert!(f.hits.lock().unwrap().is_empty());
     k.shutdown().await;
 }
+
+#[path = "workflow.rs"]
+mod workflow;

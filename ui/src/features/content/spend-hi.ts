@@ -1,4 +1,5 @@
 export const spendHi = {
+  "In line. The provider has not received this order yet.": "कतार में है। प्रदाता को यह ऑर्डर अभी नहीं मिला है।",
   "Charged {amount}": "लिया गया शुल्क {amount}",
   "Recorded {amount}": "दर्ज शुल्क {amount}",
   "No estimate": "अनुमान नहीं है",

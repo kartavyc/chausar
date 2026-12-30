@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, use, useEffect, useState } from "react";
 import type { Approval, GenerateInput, Money } from "@/contracts";
 import { useAction, useHasAll, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
@@ -54,9 +54,25 @@ export function ApprovalCredits({ approval }: { approval: Approval }) {
   );
 }
 
+// A workflow review reads each note once for both its row and its subtotal.
+export const ReviewNotes = createContext<ReadonlyMap<string, unknown> | null>(null);
+
 export function Credits(props: Request & { editable?: boolean }) {
   const order = creditRequest(props);
+  const notes = use(ReviewNotes);
+  if (notes && !props.editable) return <CreditLine value={order && notes.get(order)} />;
   return order ? <Lookup key={order} order={order} editable={props.editable} /> : <Unknown />;
+}
+
+function CreditLine({ value }: { value: unknown }) {
+  if (!creditValue(value)) return <Unknown />;
+  return (
+    <p className="nums">
+      {value === "1"
+        ? t("Your estimate · 1 provider credit per order")
+        : t("Your estimate · {credits} provider credits per order", { credits: value })}
+    </p>
+  );
 }
 
 function Unknown() {
@@ -107,15 +123,7 @@ function Note({ setting, editable }: { setting: string; editable?: boolean }) {
   const value = creditValue(note.data) ? note.data : undefined;
   return (
     <div className="space-y-1 text-sm">
-      {value ? (
-        <p className="nums">
-          {value === "1"
-            ? t("Your estimate · 1 provider credit per order")
-            : t("Your estimate · {credits} provider credits per order", { credits: value })}
-        </p>
-      ) : (
-        <Unknown />
-      )}
+      <CreditLine value={value} />
       {editable &&
         (draft === undefined ? (
           <button

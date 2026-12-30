@@ -22,6 +22,7 @@ import {
 import { canOpen, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { go, Link } from "@/shell/router";
+import { RunOrders, MediaRetryNotice } from "../workflow-media/run-orders";
 import { AnotherTrial } from "./another-trial";
 import { CurrentRetry, passName } from "./current-retry";
 import { handsLine } from "./hands";
@@ -73,6 +74,7 @@ export function RunStrip({
           {t("See what it needs")}
         </Button>
       )}
+      {r.mode === "live" && !!r.steps?.length && <RunOrders key={r.id} run={r} />}
       {r.state === "done" && r.output != null && <RunOutput key={r.id} run={r} />}
       {over(r.state) ? <AnotherTrial key={`another-trial:${r.id}`} run={r} /> : <Stop id={r.id} />}
       <RunOrigin run={r} names={names} />
@@ -214,6 +216,7 @@ function Fixes({
           {t("Suggest a fix")}
         </Button>
       )}
+      {has("retry") && <MediaRetryNotice run={run} />}
       {retry.error && <ErrorNote error={retry.error} />}
       {why.error && <ErrorNote error={why.error} onRetry={() => void why.refetch()} />}
       {(d || run.error) && (

@@ -84,6 +84,10 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   await expect(changed).toContainText("The saved quote differs.");
   await expect(changed).not.toContainText(noted);
   await expect(prices.getByText(noted)).toHaveCount(2);
+  // Count both uses of the same note plus the unpriced model. The old quote
+  // and the read-only step cannot buy anything.
+  await expect(prices).toContainText("fal · 16 credits");
+  await expect(prices).toContainText("These notes do not show a balance or a bill.");
   await expect(prices).toContainText("1 step has no fixed cost yet.");
   await expect(prices).toContainText("Your estimate · 7 provider credits per order");
   await expect(prices).toContainText("1 step needs owner approval");

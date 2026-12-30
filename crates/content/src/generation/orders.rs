@@ -11,7 +11,20 @@ use chausar_kernel::{
 use serde_json::{Value, json};
 
 fn key(c: &Ctx, key: Option<String>) -> Result<Option<String>> {
-    let Some(key) = key else { return Ok(None) };
+    let Some(key) = key else {
+        // A workflow can lose the reply after this transaction but before it
+        // journals the step. Its tag includes the loop pass. A different pass
+        // or run is a new order, even with identical words. Never infer an
+        // identity for a direct or agent request from the prompt alone.
+        return Ok(c.actor.step().map(|tag| {
+            pin::digest(&[
+                "workflow-media".into(),
+                c.actor.to_string(),
+                c.actor.run_id().unwrap_or_default().into(),
+                tag.into(),
+            ])
+        }));
+    };
     let uuid = uuid::Uuid::parse_str(&key).map_err(|_| Error::invalid("Use a UUID for the order key."))?;
     Ok(Some(pin::digest(&[
         c.actor.to_string(),
@@ -56,7 +69,8 @@ pub(super) fn place(
     p: &Provider,
     q: &Quote,
 ) -> Result<GenerateOutcome> {
-    let key = key(c, i.order_key.take().filter(|_| q.paid))?;
+    let supplied = i.order_key.take();
+    let key = if q.paid { key(c, supplied)? } else { None };
     let mut input = serde_json::to_value(&i)?;
     let outcome = |generation| GenerateOutcome {
         needs_confirmation: false,

@@ -1,4 +1,25 @@
 export const hi = {
+  "One new order per step would need {count} paid pictures and videos. This run allows {limit}, even with approval.":
+    "हर कदम पर एक नया ऑर्डर देने के लिए {count} शुल्क वाली तस्वीरें और वीडियो चाहिए। मंज़ूरी मिलने पर भी इस रन में {limit} की सीमा है।",
+  "Your credit estimates for one use of each order": "हर ऑर्डर एक बार देने पर क्रेडिट खर्च का आपका अनुमान",
+  "1 credit": "1 क्रेडिट",
+  "{credits} credits": "{credits} क्रेडिट",
+  "1 step excluded without a fixed credit estimate.": "क्रेडिट का अनुमान तय न होने की वजह से 1 कदम नहीं जोड़ा गया।",
+  "{n} steps excluded without fixed credit estimates.":
+    "क्रेडिट का अनुमान तय न होने की वजह से {n} कदम नहीं जोड़े गए।",
+  "These notes do not show a balance or a bill. The provider may charge your account.":
+    "इन नोटों से बचे हुए क्रेडिट या बिल का पता नहीं चलता। प्रदाता आपके खाते से शुल्क ले सकता है।",
+  "Media order": "मीडिया ऑर्डर",
+  "Media orders": "मीडिया ऑर्डर",
+  "Original order response": "ऑर्डर देते समय मिला जवाब",
+  "No charge recorded. Check the provider’s bill before ordering again.":
+    "कोई शुल्क दर्ज नहीं है। दोबारा ऑर्डर देने से पहले प्रदाता का बिल जाँचें।",
+  "Orders from the steps shown here can continue after the run ends. A new order may cost money again.":
+    "यहाँ दिख रहे कदमों के ऑर्डर रन खत्म होने के बाद भी जारी रह सकते हैं। नया ऑर्डर देने पर फिर से पैसे लग सकते हैं।",
+  "Carried results stay as they are. An unfinished media step can place a new order in this attempt, even if the earlier order is still running. Check the provider’s bill first.":
+    "साथ लाए नतीजे वैसे ही रहेंगे। इस कोशिश में मीडिया का अधूरा कदम नया ऑर्डर दे सकता है, भले ही पिछला ऑर्डर अभी चल रहा हो। पहले प्रदाता का बिल जाँचें।",
+  "Continuing skips completed steps. Earlier media orders may still finish and cost money. Check them before starting a new run.":
+    "जारी रखने पर पूरे हो चुके कदम छोड़ दिए जाते हैं। पुराने मीडिया ऑर्डर अब भी पूरे हो सकते हैं और उनके पैसे लग सकते हैं। नया रन शुरू करने से पहले उन्हें जाँचें।",
   "The saved quote differs. This step will only check the new price. Review the quote before ordering.":
     "सहेजी गई कीमत अलग है। यह कदम सिर्फ़ नई कीमत जाँचेगा। ऑर्डर देने से पहले कीमत देख लें।",
   "Check the new price": "नई कीमत जाँचें",

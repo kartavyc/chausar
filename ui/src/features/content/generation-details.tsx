@@ -1,0 +1,127 @@
+import { type ReactNode, useState } from "react";
+import type { Generation } from "@/contracts";
+import { useAction, useHas, useOp } from "@/engine";
+import { t } from "@/i18n";
+import { said } from "@/i18n/said";
+import { Button, Dialog, ErrorNote, Load, StateLabel } from "@/kit";
+import { useCan } from "@/shell/role";
+import { Player, Download } from "./assets";
+import { TOPICS } from "./common";
+import { GenerationPrice, PriceActions } from "./spend";
+import { generationWords } from "./words";
+
+function orderNotice(g: Generation) {
+  switch (g.state) {
+    case "queued":
+      return t("In line. The provider has not received this order yet.");
+    case "submitted":
+    case "dispatching":
+      return t("Stopping checks does not cancel the provider’s work or guarantee a refund.");
+    case "stopping":
+      return t("Waiting for the original response. You may still be charged. Don’t order again.");
+    case "paused":
+      return g.can_resume
+        ? t("The provider may still finish and charge. Checking this job again won’t place another order.")
+        : t("Check the original provider account. This workspace cannot reconnect to that job.");
+    case "uncertain":
+    case "cancelled":
+    case "failed":
+      return t("Check the provider for a result and any charges before ordering again.");
+  }
+}
+
+export function GenerationDetails({ g, children }: { g: Generation; children?: ReactNode }) {
+  const cancel = useAction("content.generation_cancel", { quiet: true });
+  const resume = useAction("content.generation_resume", { quiet: true });
+  const can = useCan();
+  const supported = useHas("content.generation_resume");
+  const open = g.state === "queued" || g.state === "submitted" || g.state === "dispatching";
+  const remote = g.quote.paid;
+  const restart = g.state === "paused" && g.can_resume && supported && can("content.generation_resume");
+  const message = remote && orderNotice(g);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
+      <div className="min-w-40 flex-1">
+        <p className="line-clamp-2 font-medium wrap-anywhere">{g.prompt}</p>
+        <p className="text-sm text-fg2 wrap-anywhere">
+          {g.provider} · {g.model}
+        </p>
+        {g.provider_job_id && (
+          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-fg2">
+            <span>{t("Provider job")}</span>
+            <code dir="ltr" className="select-all wrap-anywhere">
+              {g.provider_job_id}
+            </code>
+          </div>
+        )}
+      </div>
+      <GenerationPrice g={g} />
+      <StateLabel state={g.state} words={generationWords} />
+      <div className="flex flex-wrap gap-1.5 narrow:w-full">
+        <PriceActions g={g} />
+        {children}
+        {open && can("content.generation_cancel") && (
+          <Button size="sm" kind="ghost" busy={cancel.isPending} onClick={() => cancel.mutate({ id: g.id })}>
+            {remote ? t("Stop waiting") : t("Cancel")}
+          </Button>
+        )}
+        {restart && (
+          <Button size="sm" busy={resume.isPending} onClick={() => resume.mutate({ id: g.id })}>
+            {t("Resume checks")}
+          </Button>
+        )}
+        {g.state === "done" && can("content.asset_get") && g.asset_ids.length > 0 && (
+          <Outputs key={g.id} ids={g.asset_ids} />
+        )}
+      </div>
+      {(message || g.error) && (
+        <div className="w-full space-y-1 rounded-lg bg-inner px-3 py-2 text-sm text-fg2 wrap-anywhere">
+          {g.error && <p>{said(g.error)}</p>}
+          {message && <p>{message}</p>}
+        </div>
+      )}
+      {open && cancel.error && <ErrorNote error={cancel.error} />}
+      {restart && resume.error && <ErrorNote error={resume.error} />}
+    </div>
+  );
+}
+
+function Outputs({ ids }: { ids: string[] }) {
+  const [open, set] = useState(false);
+  return (
+    <>
+      <Button size="sm" onClick={() => set(true)}>
+        {t("Open results")}
+      </Button>
+      {open && (
+        <Dialog open title={t("Generated files")} onOpenChange={set}>
+          <div className="space-y-5">
+            {[...new Set(ids)].map((id) => (
+              <GeneratedFile key={id} id={id} />
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function GeneratedFile({ id }: { id: string }) {
+  const a = useOp("content.asset_get", { id }, { topics: TOPICS });
+  const can = useCan();
+  return (
+    <Load query={a}>
+      {({ asset }) => (
+        <div className="space-y-2">
+          {can("content.asset_link") && ["image", "video", "audio"].includes(asset.kind) && (
+            <Player asset={asset} />
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-auto text-sm font-medium break-all">{asset.name}</span>
+            <Download id={id} name={asset.name} />
+          </div>
+        </div>
+      )}
+    </Load>
+  );
+}

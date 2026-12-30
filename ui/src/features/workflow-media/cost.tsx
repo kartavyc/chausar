@@ -20,6 +20,7 @@ import { OrderLimits, OrderWarning } from "../content/order-limits";
 import { kindNames } from "../workflows/words";
 import { Part } from "../workflows/rows";
 import { mediaRequest, type MediaRequest } from "./request";
+import { CreditReview } from "./credit-review";
 import { Credits } from "./credits";
 import { type Order, changedQuote, decision, localCaptions, mediaTool, orderOf, orders } from "./orders";
 import { Prices, type Price, Summary, approvalReason } from "./review";
@@ -182,26 +183,28 @@ function PriceList({
               {t("Prices are for one use of each step. A run can skip or repeat steps.")}
             </p>
             <Summary rows={rows} read={read} report={report} />
-            <ul className="divide-y divide-line">
-              {rows.map((row) => {
-                const { step } = row;
-                const title = step.title?.trim() || t(kindNames[step.kind]);
-                return (
-                  <li className="py-2" key={step.id}>
-                    {show(row, read(row), title)}
-                    {pick && (
-                      <button
-                        type="button"
-                        className="mt-1 text-accent-text underline underline-offset-2"
-                        onClick={() => pick(step.id)}
-                      >
-                        {t("Review {step}", { step: title })}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+            <CreditReview rows={rows} read={read}>
+              <ul className="divide-y divide-line">
+                {rows.map((row) => {
+                  const { step } = row;
+                  const title = step.title?.trim() || t(kindNames[step.kind]);
+                  return (
+                    <li className="py-2" key={step.id}>
+                      {show(row, read(row), title)}
+                      {pick && (
+                        <button
+                          type="button"
+                          className="mt-1 text-accent-text underline underline-offset-2"
+                          onClick={() => pick(step.id)}
+                        >
+                          {t("Review {step}", { step: title })}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </CreditReview>
           </section>
         )
       }

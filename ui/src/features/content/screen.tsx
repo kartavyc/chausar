@@ -1,21 +1,18 @@
 import { WordCut } from "./word-cut";
 import { CompareCuts } from "./compare-cuts";
-import { AssetActions, Download, Player } from "./assets";
+import { AssetActions } from "./assets";
 import { AddFiles } from "./imports";
 import { ContentNavigation, useContentView } from "./navigation";
 import { ProjectPreview } from "./starts";
 import { Studio } from "./studio";
 import { ChevronDown } from "lucide-react";
 import { useRef, useState } from "react";
-import type { AssetKind, Asset, Generation, ProjectSummary } from "@/contracts";
-import { useAction, useHas, useOp } from "@/engine";
+import type { AssetKind, Asset, ProjectSummary } from "@/contracts";
+import { useAction, useOp } from "@/engine";
 import { t } from "@/i18n";
-import { said } from "@/i18n/said";
 import {
   Button,
-  Dialog,
   Empty,
-  ErrorNote,
   Input,
   Select,
   List,
@@ -40,8 +37,9 @@ import { VideoForm } from "./video";
 import { WalkthroughForm } from "./walkthrough";
 import { TOPICS, Thumb, kindWord, projectKind } from "./common";
 import { DesignForm } from "./templates";
-import { GenerationPrice, PriceActions, Spend } from "./spend";
-import { generationWords, projectWords } from "./words";
+import { GenerationDetails } from "./generation-details";
+import { Spend } from "./spend";
+import { projectWords } from "./words";
 
 export default function ContentScreen() {
   const navigation = useContentView();
@@ -291,80 +289,16 @@ function Generations() {
         {(items) => (
           <List>
             {items.map((g) => (
-              <GenerationRow key={g.id} g={g} />
+              <li key={g.id}>
+                <GenerationDetails g={g}>
+                  {g.state === "done" && g.asset_ids.length > 0 && <CopyGeneration id={g.id} />}
+                </GenerationDetails>
+              </li>
             ))}
           </List>
         )}
       </Load>
     </>
-  );
-}
-
-function GenerationRow({ g }: { g: Generation }) {
-  const cancel = useAction("content.generation_cancel", { quiet: true });
-  const resume = useAction("content.generation_resume", { quiet: true });
-  const can = useCan();
-  const supported = useHas("content.generation_resume");
-  const open = g.state === "queued" || g.state === "submitted" || g.state === "dispatching";
-  const remote = g.quote.paid;
-  const restart = g.state === "paused" && g.can_resume && supported && can("content.generation_resume");
-  const message = remote
-    ? open
-      ? t("Stopping checks does not cancel the provider’s work or guarantee a refund.")
-      : g.state === "stopping"
-        ? t("Waiting for the original response. You may still be charged. Don’t order again.")
-        : g.state === "paused"
-          ? g.can_resume
-            ? t(
-                "The provider may still finish and charge. Checking this job again won’t place another order.",
-              )
-            : t("Check the original provider account. This workspace cannot reconnect to that job.")
-          : g.state === "uncertain" || g.state === "cancelled"
-            ? t("Check the provider for a result and any charges before ordering again.")
-            : undefined
-    : undefined;
-  return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-      <div className="min-w-40 flex-1">
-        <p className="line-clamp-2 font-medium wrap-anywhere">{g.prompt}</p>
-        <p className="text-sm text-fg2 wrap-anywhere">
-          {g.provider} · {g.model}
-        </p>
-        {g.provider_job_id && (
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-fg2">
-            <span>{t("Provider job")}</span>
-            <code dir="ltr" className="select-all wrap-anywhere">
-              {g.provider_job_id}
-            </code>
-          </div>
-        )}
-      </div>
-      <GenerationPrice g={g} />
-      <StateLabel state={g.state} words={generationWords} />
-      <div className="flex flex-wrap gap-1.5 narrow:w-full">
-        <PriceActions g={g} />
-        {g.state === "done" && g.asset_ids.length > 0 && <CopyGeneration id={g.id} />}
-        {open && can("content.generation_cancel") && (
-          <Button size="sm" kind="ghost" busy={cancel.isPending} onClick={() => cancel.mutate({ id: g.id })}>
-            {remote ? t("Stop waiting") : t("Cancel")}
-          </Button>
-        )}
-        {restart && (
-          <Button size="sm" busy={resume.isPending} onClick={() => resume.mutate({ id: g.id })}>
-            {t("Resume checks")}
-          </Button>
-        )}
-        {g.asset_ids.length > 0 && <Outputs key={g.id} ids={g.asset_ids} />}
-      </div>
-      {(message || g.error) && (
-        <div className="w-full space-y-1 rounded-lg bg-inner px-3 py-2 text-sm text-fg2 wrap-anywhere">
-          {g.error && <p>{said(g.error)}</p>}
-          {message && <p>{message}</p>}
-        </div>
-      )}
-      {open && cancel.error && <ErrorNote error={cancel.error} />}
-      {restart && resume.error && <ErrorNote error={resume.error} />}
-    </li>
   );
 }
 
@@ -427,45 +361,5 @@ function MakeNew() {
       {making === "video" && <VideoForm onClose={close} returnTo={trigger} />}
       {making === "walkthrough" && <WalkthroughForm onClose={close} returnTo={trigger} />}
     </>
-  );
-}
-
-function Outputs({ ids }: { ids: string[] }) {
-  const [open, set] = useState(false);
-  return (
-    <>
-      <Button size="sm" onClick={() => set(true)}>
-        {t("Open results")}
-      </Button>
-      {open && (
-        <Dialog open title={t("Generated files")} onOpenChange={set}>
-          <div className="space-y-5">
-            {[...new Set(ids)].map((id) => (
-              <GeneratedFile key={id} id={id} />
-            ))}
-          </div>
-        </Dialog>
-      )}
-    </>
-  );
-}
-
-function GeneratedFile({ id }: { id: string }) {
-  const a = useOp("content.asset_get", { id }, { topics: TOPICS });
-  const can = useCan();
-  return (
-    <Load query={a}>
-      {({ asset }) => (
-        <div className="space-y-2">
-          {can("content.asset_link") && ["image", "video", "audio"].includes(asset.kind) && (
-            <Player asset={asset} />
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-auto text-sm font-medium break-all">{asset.name}</span>
-            <Download id={id} name={asset.name} />
-          </div>
-        </div>
-      )}
-    </Load>
   );
 }

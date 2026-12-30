@@ -6,7 +6,7 @@ import { t, tn } from "@/i18n";
 import { money } from "@/kit";
 import { needsReview } from "../content/media-approval";
 import { mediaKind } from "./request";
-import { decision, estimate, type Order } from "./orders";
+import { changedQuote, decision, estimate, type Order } from "./orders";
 
 export type Price = { data?: Quote; error: EngineError | null; refetch: () => unknown };
 type Display = (read: (row: Order) => Price | undefined) => ReactNode;
@@ -48,6 +48,21 @@ export function approvalReason(row: Order, quote?: Quote, report?: GenerationSpe
   if (kind && (quote?.paid || row.request?.provider?.paid) && needsReview(report, kind)) return "rule";
 }
 
+// A per-step check misses, for example, a batch of four pictures followed
+// by a video when the run limit is four. Do not count a price-only request.
+export function pictureUnits(rows: Order[], read: (row: Order) => Quote | undefined) {
+  let units = 0;
+  for (const row of rows) {
+    const ask = row.request?.ask;
+    if (row.step.paused || row.captions || !ask || (ask.kind !== "image" && ask.kind !== "video")) continue;
+    const quote = read(row);
+    if (!quote?.paid || decision(row.input) !== "approval" || changedQuote(row.input, quote)) continue;
+    const count = ask.count ?? 1;
+    if (Number.isSafeInteger(count) && count > 0) units += count;
+  }
+  return units;
+}
+
 export function Summary({
   rows,
   read,
@@ -64,6 +79,7 @@ export function Summary({
   const { totals, unknown, approvals } = estimate(rows, priceOf);
   const required = rows.filter((row) => approvalReason(row, priceOf(row), report)).length;
   if (!approvals) return null;
+  const units = pictureUnits(rows, priceOf);
   const amount = totals.map((m) => money(m, { exact: true })).join(" · ");
   return (
     <div className="space-y-1 border-l-2 border-field pl-3">
@@ -75,6 +91,14 @@ export function Summary({
       {approvals > required && (
         <p className="font-medium">
           {tn(approvals - required, "1 step may need cost approval", "{n} steps may need cost approval")}
+        </p>
+      )}
+      {report && units > report.limit && approvals > 1 && (
+        <p>
+          {t(
+            "One new order per step would need {count} paid pictures and videos. This run allows {limit}, even with approval.",
+            { count: units, limit: report.limit },
+          )}
         </p>
       )}
       {amount && approvals > 1 && (

@@ -5,6 +5,7 @@ import { locale, t } from "@/i18n";
 import { Button, Dialog, ErrorNote, Waiting } from "@/kit";
 import { useOwner } from "@/shell/role";
 import { go, Link } from "@/shell/router";
+import { MediaRetryNotice } from "../workflow-media/run-orders";
 import { Changes } from "./changes";
 import { kindNames } from "./words";
 
@@ -151,6 +152,7 @@ export function RetryReview({ review, run }: { review: Review; run: WorkflowRunV
           {t("Failed step · {step}", { step: passName(run, review.failed_step) })}
         </p>
       </div>
+      <MediaRetryNotice run={run} separate />
       {review.kept_steps.length > 0 && (
         <section>
           <h3 className="font-medium">{t("Completed results to carry forward")}</h3>

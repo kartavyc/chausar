@@ -20,7 +20,9 @@ import {
 } from "@/kit";
 import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
+import { useOwner } from "@/shell/role";
 import { RunSources } from "@/features/chat/sources";
+import { OrderResult, orderReference } from "../workflow-media/run-orders";
 import { QuoteResult } from "../workflow-media/result";
 import { passName } from "./current-retry";
 import { Fold } from "./fold";
@@ -37,11 +39,13 @@ export function StepResult({
   step: WorkflowStepView;
   children?: ReactNode;
 }) {
+  const owner = useOwner();
   const check = hasAgentResult(look.run);
   const access = useRun(check ? look.run.id : undefined, s.iter || undefined);
   if (check && access.error) return <ErrorNote error={access.error} />;
   if (check && !access.data) return <Waiting rows={2} />;
   const state = stepState(s);
+  const order = owner && look.run.mode === "live" && s.run_id === look.run.id && orderReference(s);
   const paused =
     s.state === "skipped" && look.run.definition.nodes?.some((n) => n.id === s.node_id && n.paused);
   const receipts = look.run.receipts.filter((r) => r.step === s.tag);
@@ -64,6 +68,7 @@ export function StepResult({
       {s.error && <ErrorNote error={s.error} />}
       <WaitHelp look={look} step={s} />
       {look.run.mode === "live" && <QuoteResult step={s} />}
+      {order && <OrderResult key={order.id} order={order} />}
       {s.preview && (
         <p className="rounded-md border border-line bg-inner px-3 py-2">
           <span className="block text-sm text-mute">{t("In a real run")}</span>
@@ -80,7 +85,13 @@ export function StepResult({
         </>
       ) : (
         <>
-          <Data title={t("What came out")} value={s.output} step={s} side="output" />
+          {order ? (
+            <Fold title={t("Original order response")}>
+              <Data value={s.output} step={s} side="output" />
+            </Fold>
+          ) : (
+            <Data title={t("What came out")} value={s.output} step={s} side="output" />
+          )}
           <RunSources output={s.output} />
           <Data title={t("What went in")} value={given(s)} step={s} side="input" />
         </>
