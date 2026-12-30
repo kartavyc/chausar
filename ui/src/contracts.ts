@@ -16177,6 +16177,31 @@ export type Report3 = {
   changed_interviews?: string[];
 };
 
+export type ReportCalendar = {
+  timezone: string;
+  rows: ReportCalendarRow[];
+  more: boolean;
+};
+
+export type ReportCalendarCheck = {
+  dates: ReportCalendarDates;
+  revisions: string[];
+};
+
+export type ReportCalendarDates = {
+  from: string;
+  to: string;
+};
+
+export type ReportCalendarRow = {
+  key: string;
+  revision: string;
+  /** Untrusted invitation text, for private review only. */
+  title: string;
+  slot: string;
+  overlaps: boolean;
+};
+
 /** Only the report's own labels change. Saved prose, titles and data are never translated. */
 export type ReportLanguage = "en" | "hi";
 
@@ -16189,6 +16214,7 @@ export type ReportPreview = {
 export type ReportPreviewIn = {
   format: string;
   body: string;
+  calendar?: ReportCalendarCheck | null;
 };
 
 export type ReportRemove = {
@@ -16204,6 +16230,7 @@ export type ReportSave = {
   title: string;
   format: string;
   body: string;
+  calendar?: ReportCalendarCheck | null;
 };
 
 export type RepositoryFile = {
@@ -24887,6 +24914,8 @@ export interface Ops {
   "dashboards.reader_save": { input: Save; output: ReaderView };
   /** Read your private shared page notes (read) */
   "dashboards.reader_state": { input: Share; output: ReaderView };
+  /** Check calendar times for a report (read) */
+  "dashboards.report_calendar": { input: ReportCalendarDates; output: ReportCalendar };
   /** Preview a report page (read) */
   "dashboards.report_preview": { input: ReportPreviewIn; output: ReportPreview };
   /** Remove a report page (delete) */
