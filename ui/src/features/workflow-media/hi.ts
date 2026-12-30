@@ -12,8 +12,9 @@ export const hi = {
   "Media order": "मीडिया ऑर्डर",
   "Media orders": "मीडिया ऑर्डर",
   "Original order response": "ऑर्डर देते समय मिला जवाब",
-  "No charge recorded. Check the provider’s bill before ordering again.":
-    "कोई शुल्क दर्ज नहीं है। दोबारा ऑर्डर देने से पहले प्रदाता का बिल जाँचें।",
+  "Order saved": "ऑर्डर सहेजा गया",
+  "Original step settings": "कदम की मूल सेटिंग",
+  "The provider sets the final price if you order.": "ऑर्डर देने पर प्रदाता अंतिम कीमत तय करेगा।",
   "Orders from the steps shown here can continue after the run ends. A new order may cost money again.":
     "यहाँ दिख रहे कदमों के ऑर्डर रन खत्म होने के बाद भी जारी रह सकते हैं। नया ऑर्डर देने पर फिर से पैसे लग सकते हैं।",
   "Carried results stay as they are. An unfinished media step can place a new order in this attempt, even if the earlier order is still running. Check the provider’s bill first.":

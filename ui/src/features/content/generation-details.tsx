@@ -1,13 +1,13 @@
 import { type ReactNode, useState } from "react";
 import type { Generation } from "@/contracts";
-import { useAction, useHas, useOp } from "@/engine";
+import { useAction, useHas, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import { Button, Dialog, ErrorNote, Load, StateLabel } from "@/kit";
 import { useCan } from "@/shell/role";
 import { Player, Download } from "./assets";
 import { TOPICS } from "./common";
-import { GenerationPrice, PriceActions } from "./spend";
+import { GenerationPrice, inactiveOrder, PriceActions } from "./spend";
 import { generationWords } from "./words";
 
 function orderNotice(g: Generation) {
@@ -23,22 +23,47 @@ function orderNotice(g: Generation) {
       return g.can_resume
         ? t("The provider may still finish and charge. Checking this job again won’t place another order.")
         : t("Check the original provider account. This workspace cannot reconnect to that job.");
+    case "done":
+      return !g.charge && t("Check the provider’s bill for the final cost.");
     case "uncertain":
     case "cancelled":
     case "failed":
-      return t("Check the provider for a result and any charges before ordering again.");
+      return g.charge
+        ? t("Check the provider for a result before ordering again.")
+        : t("Check the provider’s bill before ordering again.");
   }
 }
 
-export function GenerationDetails({ g, children }: { g: Generation; children?: ReactNode }) {
+export function GenerationDetails({
+  g,
+  children,
+  credits,
+}: {
+  g: Generation;
+  children?: ReactNode;
+  credits?: ReactNode;
+}) {
   const cancel = useAction("content.generation_cancel", { quiet: true });
   const resume = useAction("content.generation_resume", { quiet: true });
   const can = useCan();
+  const workspace = useWorkspace();
   const supported = useHas("content.generation_resume");
   const open = g.state === "queued" || g.state === "submitted" || g.state === "dispatching";
   const remote = g.quote.paid;
   const restart = g.state === "paused" && g.can_resume && supported && can("content.generation_resume");
-  const message = remote && orderNotice(g);
+  const check =
+    remote &&
+    g.state === "failed" &&
+    !g.charge &&
+    g.provider_job_id == null &&
+    !!g.receipt_id &&
+    can("receipts.get");
+  const receipt = useOp("receipts.get", { id: g.receipt_id ?? "" }, { enabled: check, topics: ["receipts"] });
+  const inactive = inactiveOrder(
+    g,
+    check && !receipt.error && receipt.data?.workspace_id === workspace.id ? receipt.data : undefined,
+  );
+  const message = remote && !inactive && orderNotice(g);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
       <div className="min-w-40 flex-1">
@@ -47,15 +72,15 @@ export function GenerationDetails({ g, children }: { g: Generation; children?: R
           {g.provider} · {g.model}
         </p>
         {g.provider_job_id && (
-          <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-fg2">
-            <span>{t("Provider job")}</span>
+          <details className="mt-1 text-xs text-fg2">
+            <summary className="cursor-pointer">{t("Provider job")}</summary>
             <code dir="ltr" className="select-all wrap-anywhere">
               {g.provider_job_id}
             </code>
-          </div>
+          </details>
         )}
       </div>
-      <GenerationPrice g={g} />
+      <GenerationPrice g={g} inactive={inactive} />
       <StateLabel state={g.state} words={generationWords} />
       <div className="flex flex-wrap gap-1.5 narrow:w-full">
         <PriceActions g={g} />
@@ -74,6 +99,7 @@ export function GenerationDetails({ g, children }: { g: Generation; children?: R
           <Outputs key={g.id} ids={g.asset_ids} />
         )}
       </div>
+      {!inactive && credits && <div className="w-full text-sm">{credits}</div>}
       {(message || g.error) && (
         <div className="w-full space-y-1 rounded-lg bg-inner px-3 py-2 text-sm text-fg2 wrap-anywhere">
           {g.error && <p>{said(g.error)}</p>}

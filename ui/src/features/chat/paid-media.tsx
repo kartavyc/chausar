@@ -22,7 +22,7 @@ const stages: Record<PaidMediaStage, StateWords[string]> = {
   delivered: ["done", "Delivered"],
   failed: ["trouble", "Did not work"],
   uncertain: ["trouble", "Not sure it was made"],
-  withdrawn: ["quiet", "Never sent"],
+  withdrawn: ["quiet", "Cancelled"],
 };
 const stageOf: Record<Generation["state"], PaidMediaStage> = {
   queued: "pending",
@@ -36,16 +36,27 @@ const stageOf: Record<Generation["state"], PaidMediaStage> = {
   cancelled: "withdrawn",
 };
 
+// Older chat entries do not say who supplied the amount.
+type Order = PaidMedia & { source?: "owner" | "provider" };
+
 /** The order as it is now, when it can be read. A bill can also be recorded long after the end. */
-export function current(m: PaidMedia, g?: Generation): PaidMedia {
+export function current(m: PaidMedia, g?: Generation): Order {
   if (!g || g.id !== m.generation_id) return m;
-  return { ...m, stage: stageOf[g.state] ?? m.stage, charge: g.charge?.amount ?? m.charge };
+  return {
+    ...m,
+    stage: stageOf[g.state] ?? m.stage,
+    charge: g.charge?.amount ?? m.charge,
+    source: g.charge?.source,
+  };
 }
 
-export function cost(m: PaidMedia): string {
-  if (m.stage === "withdrawn") return t("Nothing was charged");
+export function cost(m: Order): string {
   const exact = (v: NonNullable<PaidMedia["charge"]>) => money(v, { exact: true }) + " " + v.currency;
-  if (m.charge) return t("Charged {amount}", { amount: exact(m.charge) });
+  if (m.charge)
+    return m.source === "provider"
+      ? t("Charged {amount}", { amount: exact(m.charge) })
+      : t("Recorded {amount}", { amount: exact(m.charge) });
+  if (m.stage === "withdrawn") return t("No charge recorded.");
   if (m.estimate) return t("Estimated {amount}. Actual charge not known.", { amount: exact(m.estimate) });
   return t("Cost not known");
 }

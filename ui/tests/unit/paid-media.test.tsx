@@ -43,7 +43,13 @@ it("follows the order after the stop, and keeps what was written when it cannot 
   expect(done.stage).toBe("delivered");
   expect(cost(done)).toContain("0.31 USD");
   expect(current(shop, now("paused")).stage).toBe("unchecked");
-  expect(cost(current(shop, now("cancelled")))).toBe("Nothing was charged");
+  expect(cost(current(shop, now("cancelled")))).toBe("No charge recorded.");
+  expect(cost(current(shop, now("cancelled", 22)))).toBe("Charged $0.22 USD");
+  expect(
+    cost(
+      current(shop, { ...now("failed"), charge: { source: "owner", amount: { minor: 0, currency: "USD" } } }),
+    ),
+  ).toBe("Recorded $0.00 USD");
 });
 
 it("puts a failure and its reason in a downloaded chat, and in Hindi on the screen", () => {

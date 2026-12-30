@@ -7,6 +7,7 @@ import { type StateWords, Status, Time, money } from "@/kit";
 import { clock, date } from "@/kit/format";
 import { useCan } from "@/shell/role";
 import { Link } from "@/shell/router";
+import { makesMedia } from "../workflow-media/fields";
 import { ApprovalCredits } from "../workflow-media/credits";
 import { changedAfterYes } from "./again";
 import { ownPermissionStanding } from "./own-permission";
@@ -50,7 +51,13 @@ export function standing(a: Approval, receipt: Receipt | undefined): Standing {
   ) {
     return ["done", "Email confirmed"];
   }
-  if (a.state === "done" && isPaidGeneration(a) && asRecord(a.result).needs_confirmation === true)
+  if (
+    a.state === "done" &&
+    (a.tool === "content.generate_quote" ||
+      (a.tool === "content.generate" &&
+        asRecord(a.result).needs_confirmation === true &&
+        !asRecord(a.result).generation))
+  )
     return ["quiet", "Price checked. No order placed."];
   // A yes to a generation only places the order. What was charged, if anything, is known later or never.
   const completed =
@@ -136,7 +143,7 @@ export function Summary({
         <h3 className="min-w-0 flex-1 basis-52 text-base font-semibold wrap-anywhere">{title}</h3>
         {pending && !checking && price && (
           <p className="nums text-lg font-semibold">
-            {isPaidGeneration(a) ? t("Estimated {amount}", { amount: price }) : price}
+            {makesMedia(a.tool) ? t("Estimated {amount}", { amount: price }) : price}
           </p>
         )}
       </div>

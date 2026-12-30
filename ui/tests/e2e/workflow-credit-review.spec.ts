@@ -1,7 +1,8 @@
 import type { Approval, WorkflowView, WorkflowRunView, Receipt } from "../../src/contracts";
+import { falStandIn, studio } from "./fal";
 import { expect, test } from "./fixtures";
 
-test("a tea shop checks repeated media costs and declines the first order", async ({ app, page }) => {
+test("a tea shop checks repeated media costs and declines the first order", async ({ app, page }, info) => {
   test.setTimeout(90_000);
   const ws = await app.workspace("Neem Tea", { fal: true });
   const picture = { kind: "image", provider: "fal", prompt: "Neem tea in a clay cup", confirm_cost: true };
@@ -109,6 +110,15 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   await page.goto(app.url + "/workflows/runs/" + run.id);
   await expect(page.getByText("Estimated $0.01 USD")).toBeVisible();
   await expect(page.getByText(noted)).toBeVisible();
+  const panel = page.getByRole("complementary", { name: "Details" });
+  const technical = button("Technical details");
+  await expect(panel.getByText("Prompt", { exact: true })).toHaveCount(1);
+  await expect(panel.getByText("$0.01", { exact: true })).toHaveCount(0);
+  await expect(panel).not.toContainText(/Confirm cost|confirm_cost|PaidYes|Minor, Currency/);
+  await page.screenshot({ path: info.outputPath("approval.png") });
+  await technical.click();
+  await expect(panel).toContainText('"confirm_cost": true');
+  await button("Hide details").click();
   await button("Edit first").click();
   await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("Neem tea by the window");
   await expect(page.getByText("Provider credits unknown")).toBeVisible();
@@ -118,6 +128,17 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   await page.locator('[data-workflow-step="price"]').click();
   await expect(page.getByText("Price checked. No order placed.")).toBeVisible();
   await expect(page.getByText("Estimated $0.01 USD")).toBeVisible();
+  await expect(panel.getByText(noted)).toBeVisible();
+  await expect(panel).toContainText(picture.prompt);
+  await expect(panel).not.toContainText(/Confirm cost|confirm_cost|PaidYes|Minor, Currency|EstimateYes/);
+  await expect(panel.locator("pre")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("price.png") });
+  await technical.click();
+  await expect(panel).toContainText('"paid": true');
+  await expect(panel).toContainText('"minor": 1');
+  await expect(panel).toContainText('"confirm_cost": true');
+  await technical.click();
+  await expect(panel.locator("pre")).toHaveCount(0);
   await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -126,6 +147,9 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   await expect(page.getByText(/प्रदाता की प्रकाशित दरों/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await approvals()).toMatchObject([{ id: pending!.id, state: "pending", input: picture }]);
+  await expect(page.locator("pre")).toHaveCount(0);
+  await expect(page.getByText("खर्च की पुष्टि", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("approval-hi.png") });
   await button("नहीं").click();
   await expect.poll(async () => (await approvals())[0]?.state).toBe("declined");
   const current = () => app.call("workflows.run_get", { id: run.id }, ws) as Promise<WorkflowRunView>;
@@ -133,6 +157,16 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   await page.reload();
   await expect(page.getByText("Neem tea catalogue", { exact: true }).first()).toBeVisible();
   await expect(button("ऑर्डर मंज़ूर करें")).toHaveCount(0);
+  await page.getByText("Clay cup", { exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("आपने इसके लिए मना किया");
+  await expect(page.locator("pre")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByText("Price check", { exact: true }).click();
+  await expect(page.getByText("कीमत जाँची गई। कोई ऑर्डर नहीं दिया गया।")).toBeVisible();
+  await expect(page.getByText("आपका अनुमान · हर ऑर्डर पर प्रदाता के 4.5 क्रेडिट")).toBeVisible();
+  await expect(page.getByText("अनुमानित $0.01 USD")).toBeVisible();
+  await expect(page.locator("pre")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("price-hi.png") });
   const result = await current();
   expect(result.steps.map((s) => [s.node_id, s.state])).toEqual([
     ["start", "done"],
@@ -145,4 +179,91 @@ test("a tea shop checks repeated media costs and declines the first order", asyn
   const receipts = (await app.call("receipts.list", {}, ws)) as Receipt[];
   expect(receipts.filter((r) => r.tool.startsWith("content."))).toEqual([]);
   expect(app.ai.seen).toEqual([]);
+});
+
+test("one workflow order shows the current provider charge separately from the quote", async ({
+  fresh: app,
+  page,
+}, info) => {
+  test.setTimeout(60_000);
+  const provider = await falStandIn();
+  try {
+    const ws = await studio(app, provider.url);
+    const input = { kind: "image", provider: "fal", prompt: "Tea leaves by the window", confirm_cost: true };
+    const saved = (await app.call(
+      "workflows.save",
+      {
+        title: "Tea for two",
+        definition: {
+          nodes: [
+            { id: "start", kind: "trigger", config: { on: "manual" }, position: { x: 0, y: 0 } },
+            {
+              id: "leaves",
+              kind: "media",
+              title: "Tea leaves",
+              config: { tool: "content.generate", input },
+              position: { x: 300, y: 0 },
+            },
+          ],
+          edges: [{ from: "start", to: "leaves" }],
+        },
+      },
+      ws,
+    )) as WorkflowView;
+    await page.setViewportSize({ width: 1450, height: 880 });
+    await app.open(page, "/workflows/" + saved.id, ws);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.locator('[data-workflow-step="leaves"]').click();
+    await button("Add credit estimate").click();
+    await page.getByRole("textbox", { name: "Provider credits for one order" }).fill("2.75");
+    await button("Save estimate").click();
+    const note = "Your estimate · 2.75 provider credits per order";
+    await expect(page.getByText(note)).toBeVisible();
+    const run = (await app.call("workflows.run", { id: saved.id }, ws)) as { id: string };
+    await expect
+      .poll(async () => ((await app.call("approvals.list", {}, ws)) as Approval[])[0]?.state)
+      .toBe("pending");
+    await page.goto(app.url + "/workflows/runs/" + run.id);
+    await expect(page.getByText("Estimated $0.01 USD")).toBeVisible();
+    expect(provider.orders).toEqual([]);
+    await button("Approve order").click();
+    await expect(page.getByText("Checking result", { exact: true })).toBeVisible();
+    const panel = page.getByRole("complementary", { name: "Details" });
+    await expect(panel).toContainText("No charge recorded.");
+    await expect(panel.getByText(note)).toBeVisible();
+    await expect(panel).not.toContainText(/Charged|PaidYes|Confirm cost|confirm_cost|Minor, Currency/);
+    await page.screenshot({ path: info.outputPath("pending.png") });
+    provider.finish("COMPLETED");
+    await expect(panel.getByText("Charged $0.02 USD")).toBeVisible({ timeout: 20_000 });
+    await expect(panel.getByText("Estimated $0.01 USD")).toBeVisible();
+    await expect(panel.getByText(note)).toBeVisible();
+    await expect(panel).not.toContainText(/No charge recorded|Confirm cost|confirm_cost|Minor, Currency/);
+    await expect(panel.locator("pre")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("charged.png") });
+    await button("Run result").click();
+    const summary = page.getByRole("dialog");
+    await expect(summary).toContainText("Charged $0.02 USD");
+    await expect(summary.locator("pre")).toHaveCount(0);
+    await summary.getByRole("button", { name: "Technical details" }).click();
+    await expect(summary).toContainText('"needs_confirmation": false');
+    await page.keyboard.press("Escape");
+    await button("Technical details").click();
+    await expect(panel).toContainText('"needs_confirmation": false');
+    await expect(panel).toContainText('"confirm_cost": true');
+    await page.addInitScript(() => localStorage.setItem("chausar.prefs", JSON.stringify({ language: "hi" })));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await expect(button("मीडिया ऑर्डर")).toHaveCount(1);
+    await button("मीडिया ऑर्डर").click();
+    const orders = page.getByRole("dialog");
+    await expect(orders).toContainText("लिया गया शुल्क $0.02 USD");
+    await expect(orders).toContainText("अनुमानित $0.01 USD");
+    await expect(orders).toContainText("आपका अनुमान · हर ऑर्डर पर प्रदाता के 2.75 क्रेडिट");
+    await expect(orders.locator("pre")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath("charged-hi.png") });
+    expect(provider.orders).toEqual([input.prompt]);
+  } finally {
+    await provider.stop();
+  }
 });

@@ -446,3 +446,35 @@ it("shows the command, folder, and single use independently of the program's tit
     expect(review).toContain(text);
   expect(review).not.toContain("Edit first");
 });
+
+it("shows the media estimate once, preserves checked differences and hides order settings", () => {
+  const approval: Approval = {
+    ...email("meera@example.test", 1),
+    tool: "content.generate",
+    summary: "Generate a picture with Studio: Chai",
+    effect: "spend",
+    input: { kind: "image", prompt: "Chai", confirm_cost: true, expected_quote: { paid: true } },
+    facts: {
+      bound: "cup",
+      amount: { minor: 1, currency: "USD" },
+      shown: [
+        { label: "Price", text: "$0.01" },
+        { label: "Prompt", text: "Chai" },
+        { label: "Price", text: "$0.02", before: "$0.03", warning: "Check this price" },
+        { label: "Price", text: "written amount", written: true },
+      ],
+    },
+  };
+  for (const state of ["pending", "done", "declined"] as const) {
+    const review = renderToStaticMarkup(
+      <TipProvider>
+        <ApprovalCard approval={{ ...approval, state }} all />
+      </TipProvider>,
+    );
+    expect(review.match(/\$0\.01/g)).toHaveLength(1);
+    expect(review).toContain("Estimated $0.01 USD");
+    for (const text of ["$0.02", "$0.03", "Check this price", "written amount", "Technical details"])
+      expect(review).toContain(text);
+    expect(review).not.toMatch(/Confirm cost|confirm_cost|Expected quote|>Paid<|<pre/);
+  }
+});

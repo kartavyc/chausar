@@ -6,24 +6,30 @@ import type {
   GenerationSpend,
   GenKind,
   Quote,
+  Receipt,
   WorkflowRunView,
   WorkflowStepView,
 } from "@/contracts";
+import { GenerationPrice, inactiveOrder } from "@/features/content/spend";
+import { RunResult } from "@/features/workflow-media/run-result";
 import { creditItems, CreditSummary, creditTotals } from "@/features/workflow-media/credit-review";
 import { orders, estimate, type Order } from "@/features/workflow-media/orders";
 import { pictureUnits, Summary } from "@/features/workflow-media/review";
 import { mediaRequest } from "@/features/workflow-media/request";
 import {
+  lookupReference,
   MediaRetryNotice,
   OrderResult,
   orderReference,
   runOrders,
 } from "@/features/workflow-media/run-orders";
+import { TipProvider } from "@/kit/overlay";
 import { prefs } from "@/kit/prefs";
 
 const env = vi.hoisted(() => ({ owner: true, available: true, read: vi.fn(), mutate: vi.fn() }));
 vi.mock("@/engine", async (original) => ({
   ...(await original<typeof import("@/engine")>()),
+  useWorkspace: () => ({ id: "shop" }),
   useOp: env.read,
   useAction: () => ({ mutate: env.mutate }),
   useHas: () => env.available,
@@ -245,7 +251,10 @@ it("reads the saved order after restart and never treats a finished step as deli
   env.owner = false;
   expect(html({})).toBe("");
   expect(
-    env.read.mock.calls.every(([op, input]) => op === "content.generation_get" && input.id === "gen_tea"),
+    env.read.mock.calls.every(
+      ([op, input, options]) =>
+        !options.enabled || (op === "content.generation_get" && input.id === "gen_tea"),
+    ),
   ).toBe(true);
   expect(env.mutate).not.toHaveBeenCalled();
 });
@@ -269,4 +278,92 @@ it("distinguishes continuing the run from a new attempt that can pay again", () 
   ).toBe("");
   prefs.set({ ...original, language: "hi" });
   expect(notice(run, true)).toContain("नया ऑर्डर");
+});
+
+it("only a withdrawal or this order’s rejected submission removes the pending estimate", () => {
+  const failed: Generation = { ...generation, quote: quote("kiln", 5), state: "failed", receipt_id: "r" };
+  const receipt = {
+    id: "r",
+    key: "content-gen:gen_tea",
+    workspace_id: "shop",
+    state: "failed",
+    tool: "content.generate",
+  } as Receipt;
+  const show = (g: Generation, r?: Partial<Receipt>) => {
+    env.read.mockImplementation((op) => ({ data: op === "receipts.get" ? r && { ...receipt, ...r } : g }));
+    return renderToStaticMarkup(<OrderResult order={orderReference(saved)!} />);
+  };
+  expect(inactiveOrder(failed, receipt)).toBe(true);
+  expect(show(failed, {})).toContain("no longer pending");
+  expect(show(failed, {})).not.toMatch(/Estimated|before ordering again/);
+  for (const change of [
+    undefined,
+    { id: "other" },
+    { workspace_id: "other" },
+    { key: "content-gen:other" },
+    { tool: "different" },
+    { state: "confirmed" as const },
+  ]) {
+    expect(show(failed, change)).toContain("Estimated $0.05 USD");
+    expect(show(failed, change)).not.toMatch(/no longer pending|Charged|Free/);
+  }
+  expect(show({ ...failed, provider_job_id: "job" }, {})).toContain("Estimated $0.05 USD");
+  const withdrawn = { ...failed, state: "cancelled", receipt_id: null } as const;
+  expect(show(withdrawn)).toContain("no longer pending");
+  for (const g of [failed, withdrawn]) {
+    const billed = show({ ...g, charge: { source: "provider", amount: { minor: 12, currency: "USD" } } }, {});
+    expect(billed).toContain("Charged $0.12 USD");
+    expect(billed).not.toMatch(/no longer pending|No charge recorded/);
+  }
+  const local = renderToStaticMarkup(
+    <GenerationPrice g={{ ...generation, quote: { ...generation.quote, paid: false } }} />,
+  );
+  expect(local).toContain("Free");
+  expect(local).not.toMatch(/No estimate|No charge|Charged/);
+});
+
+it("shows current media in a run result, leaving ordinary records and trial data alone", () => {
+  const step = { ...saved, ports: ["out"], id: "s" };
+  const show = (steps: WorkflowStepView[], output: unknown, mode: WorkflowRunView["mode"] = "live") =>
+    renderToStaticMarkup(
+      <TipProvider>
+        <RunResult run={{ ...run, steps, output, mode }} />
+      </TipProvider>,
+    );
+  env.read.mockReturnValue({
+    data: {
+      ...generation,
+      state: "done",
+      charge: { source: "provider", amount: { minor: 13, currency: "USD" } },
+    },
+  });
+  const order = show([step], step.output);
+  expect(order).toContain("Charged $0.13 USD");
+  expect(order).not.toMatch(/needs_confirmation|<pre|No charge recorded/);
+  const ordinary = {
+    ...step,
+    id: "other",
+    node_id: "other",
+    input: { tool: "records.get" },
+    output: { paid: true },
+  };
+  const mixed = show([step, ordinary], { cup: step.output, other: ordinary.output });
+  expect(mixed).toContain("Charged $0.13 USD");
+  expect(mixed).toContain("paid");
+  expect(mixed).not.toContain("needs_confirmation");
+  const lookup = {
+    ...step,
+    input: { tool: "content.generation_get", input: { id: generation.id } },
+    output: generation,
+  };
+  expect(lookupReference(lookup)).toEqual(orderReference(step));
+  expect(orderReference(lookup)).toBeUndefined();
+  expect(lookupReference({ ...lookup, output: { ...generation, id: "gen_other" } })).toBeUndefined();
+  env.read.mockClear();
+  expect(show([{ ...ordinary, output: step.output }], step.output)).toContain("needs_confirmation");
+  expect(show([step], step.output, "dry")).not.toMatch(/Charged|needs_confirmation/);
+  expect(show([{ ...step, pinned: true, input: null }], step.output)).not.toMatch(
+    /Charged|needs_confirmation/,
+  );
+  expect(env.read).not.toHaveBeenCalled();
 });

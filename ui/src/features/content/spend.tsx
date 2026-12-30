@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { Generation, GenerationSpend, Money } from "@/contracts";
-import { useAction, useOp } from "@/engine";
+import type { Generation, GenerationSpend, Money, Receipt } from "@/contracts";
+import { useAction, useOp, useWorkspace } from "@/engine";
 import { t } from "@/i18n";
 import { Button, Checkbox, Dialog, Field, Input, Load, minorDigits, money, parseMoney } from "@/kit";
 import { openPanel } from "@/shell/panel";
@@ -12,8 +12,24 @@ function exact(value: Money) {
   return money(value, { exact: true }) + " " + value.currency;
 }
 
-export function GenerationPrice({ g }: { g: Generation }) {
-  if (!g.quote.paid) return <span>{t("Free")}</span>;
+// Match content.spend. A failed job can still be billed. Only a withdrawal
+// or a rejection tied to this exact order takes it out of pending costs.
+export function inactiveOrder(g: Generation, receipt?: Receipt) {
+  if (g.charge || !g.quote.paid || g.provider_job_id != null) return false;
+  if (g.state === "cancelled") return g.receipt_id == null;
+  return (
+    g.state === "failed" &&
+    !!g.receipt_id &&
+    receipt?.id === g.receipt_id &&
+    receipt.tool === "content.generate" &&
+    receipt.key === "content-gen:" + g.id &&
+    receipt.state === "failed"
+  );
+}
+
+export function GenerationPrice({ g, inactive = inactiveOrder(g) }: { g: Generation; inactive?: boolean }) {
+  if (inactive) return <span>{t("No charge recorded. This order is no longer pending.")}</span>;
+  if (!g.quote.paid && !g.charge) return <span>{t("Free")}</span>;
   return (
     <span className="nums flex flex-col gap-0.5 text-sm">
       {g.charge && (
@@ -23,16 +39,31 @@ export function GenerationPrice({ g }: { g: Generation }) {
             : t("Recorded {amount}", { amount: exact(g.charge.amount) })}
         </span>
       )}
-      <span className="text-fg2">
-        {g.quote.amount ? t("Estimated {amount}", { amount: exact(g.quote.amount) }) : t("No estimate")}
-      </span>
+      {!g.charge && <span>{t("No charge recorded.")}</span>}
+      {g.quote.paid && (
+        <span className="text-fg2">
+          {g.quote.amount ? t("Estimated {amount}", { amount: exact(g.quote.amount) }) : t("No estimate")}
+        </span>
+      )}
     </span>
   );
 }
 
-export function ReceiptPrice({ receipt, id }: { receipt: string; id: string }) {
-  const item = useOp("content.generation_get", { id }, { topics: ["content", "content_generations"] });
-  return item.data?.receipt_id === receipt ? <GenerationPrice g={item.data} /> : null;
+export function ReceiptPrice({ receipt, id }: { receipt: Receipt; id: string }) {
+  const workspace = useWorkspace();
+  const match =
+    receipt.workspace_id === workspace.id &&
+    receipt.tool === "content.generate" &&
+    receipt.key === "content-gen:" + id;
+  const item = useOp(
+    "content.generation_get",
+    { id },
+    { enabled: match, topics: ["content", "content_generations"] },
+  );
+  const g = item.data;
+  return match && !item.error && g?.id === id && g.receipt_id === receipt.id ? (
+    <GenerationPrice g={g} inactive={inactiveOrder(g, receipt)} />
+  ) : null;
 }
 
 // Older engines support the output cap alone.

@@ -1,7 +1,7 @@
 /** What happened at one step of a run: what went in, what came out, what it cost, what to do now. */
 import { type ReactNode, useState } from "react";
 import type { WorkflowStepView, WorkflowWait } from "@/contracts";
-import { useOp } from "@/engine";
+import { useOp, useWorkspace } from "@/engine";
 import { ApprovalById } from "@/features/approvals/by-id";
 import { t, tn } from "@/i18n";
 import { said } from "@/i18n/said";
@@ -22,8 +22,8 @@ import { canOpen, openPanel } from "@/shell/panel";
 import { go } from "@/shell/router";
 import { useOwner } from "@/shell/role";
 import { RunSources } from "@/features/chat/sources";
-import { OrderResult, orderReference } from "../workflow-media/run-orders";
-import { QuoteResult } from "../workflow-media/result";
+import { lookupReference, OrderResult, orderReference } from "../workflow-media/run-orders";
+import { MediaPrompt, QuoteResult, isMediaStep, mediaCall, recordedQuote } from "../workflow-media/result";
 import { passName } from "./current-retry";
 import { Fold } from "./fold";
 import { QuestionCard } from "./question";
@@ -40,12 +40,19 @@ export function StepResult({
   children?: ReactNode;
 }) {
   const owner = useOwner();
+  const workspace = useWorkspace();
   const check = hasAgentResult(look.run);
   const access = useRun(check ? look.run.id : undefined, s.iter || undefined);
   if (check && access.error) return <ErrorNote error={access.error} />;
   if (check && !access.data) return <Waiting rows={2} />;
   const state = stepState(s);
-  const order = owner && look.run.mode === "live" && s.run_id === look.run.id && orderReference(s);
+  const media = isMediaStep(look.run, s);
+  const input = mediaCall(s)?.input;
+  const live = look.run.mode === "live" && s.run_id === look.run.id && workspace.id === look.run.workspace_id;
+  const order = live && owner && orderReference(s);
+  const lookup = live && owner && lookupReference(s);
+  const quote = live && recordedQuote(s);
+  const approval = s.state === "waiting" && s.wait?.kind === "approval";
   const paused =
     s.state === "skipped" && look.run.definition.nodes?.some((n) => n.id === s.node_id && n.paused);
   const receipts = look.run.receipts.filter((r) => r.step === s.tag);
@@ -53,7 +60,9 @@ export function StepResult({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Status tone={state.tone}>{paused ? t("Skipped because this branch is paused") : state.text}</Status>
+        <Status tone={state.tone}>
+          {order ? t("Order saved") : paused ? t("Skipped because this branch is paused") : state.text}
+        </Status>
         <span className="nums text-sm text-mute">
           {[
             took !== null && took >= 1000 && duration(took),
@@ -67,8 +76,17 @@ export function StepResult({
       {s.iter && <p className="text-sm text-fg2">{passName(look.run, s.tag)}</p>}
       {s.error && <ErrorNote error={s.error} />}
       <WaitHelp look={look} step={s} />
-      {look.run.mode === "live" && <QuoteResult step={s} />}
-      {order && <OrderResult key={order.id} order={order} />}
+      {quote && <QuoteResult step={s} credits={!!owner} />}
+      {order && <OrderResult key={order.id} order={order} input={input} />}
+      {lookup && <OrderResult key={lookup.id} order={lookup} />}
+      {media && !order && !lookup && !quote && !approval && (
+        <>
+          {!s.error && <MediaPrompt input={input} />}
+          {live && s.state === "done" && !s.pinned && !s.preview && (
+            <p>{t("The saved result is unavailable.")}</p>
+          )}
+        </>
+      )}
       {s.preview && (
         <p className="rounded-md border border-line bg-inner px-3 py-2">
           <span className="block text-sm text-mute">{t("In a real run")}</span>
@@ -76,7 +94,24 @@ export function StepResult({
         </p>
       )}
       {children}
-      {s.preview ? (
+      {media && (s.input != null || s.output != null) ? (
+        <Fold key={s.id} title={approval ? t("Original step settings") : t("Technical details")}>
+          <Data title={t("What went in")} value={s.input} step={s} side="input" exact />
+          <Data
+            title={
+              s.preview
+                ? t("The made-up result the trial went on with")
+                : order
+                  ? t("Original order response")
+                  : t("What came out")
+            }
+            value={s.output}
+            step={s}
+            side="output"
+            exact
+          />
+        </Fold>
+      ) : s.preview ? (
         <>
           <Data title={t("What it would get")} value={given(s)} step={s} side="input" />
           <Fold title={t("The made-up result the trial went on with")}>
@@ -85,13 +120,7 @@ export function StepResult({
         </>
       ) : (
         <>
-          {order ? (
-            <Fold title={t("Original order response")}>
-              <Data value={s.output} step={s} side="output" />
-            </Fold>
-          ) : (
-            <Data title={t("What came out")} value={s.output} step={s} side="output" />
-          )}
+          <Data title={t("What came out")} value={s.output} step={s} side="output" />
           <RunSources output={s.output} />
           <Data title={t("What went in")} value={given(s)} step={s} side="input" />
         </>
@@ -139,21 +168,23 @@ function Data({
   value,
   step,
   side,
+  exact,
 }: {
   title?: string;
   value: unknown;
   step: WorkflowStepView;
   side: "input" | "output";
+  exact?: boolean;
 }) {
   const [all, setAll] = useState(false);
   const whole = useOp("workflows.step_get", { id: step.id }, { enabled: all });
   if (value === null || value === undefined) return null;
   const expanded = all && whole.data?.id === step.id ? whole.data : undefined;
-  const shown = expanded ? (side === "input" ? given(expanded) : expanded[side]) : value;
+  const shown = expanded ? (side === "input" && !exact ? given(expanded) : expanded[side]) : value;
   return (
     <section>
       {title && <h3 className="mb-1 text-sm text-mute">{title}</h3>}
-      <Readable value={shown} />
+      {exact ? <Code value={shown} /> : <Readable value={shown} />}
       {all && whole.error && <ErrorNote error={whole.error} onRetry={() => void whole.refetch()} />}
       {step.shortened && !expanded && !whole.error && (
         <Button

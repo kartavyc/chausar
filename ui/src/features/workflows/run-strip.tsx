@@ -7,7 +7,6 @@ import { t } from "@/i18n";
 import { said } from "@/i18n/said";
 import {
   Button,
-  Code,
   Dialog,
   Elapsed,
   ErrorNote,
@@ -22,6 +21,7 @@ import {
 import { canOpen, openPanel } from "@/shell/panel";
 import { useMay } from "@/shell/role";
 import { go, Link } from "@/shell/router";
+import { RunResult } from "../workflow-media/run-result";
 import { RunOrders, MediaRetryNotice } from "../workflow-media/run-orders";
 import { AnotherTrial } from "./another-trial";
 import { CurrentRetry, passName } from "./current-retry";
@@ -74,7 +74,7 @@ export function RunStrip({
           {t("See what it needs")}
         </Button>
       )}
-      {r.mode === "live" && !!r.steps?.length && <RunOrders key={r.id} run={r} />}
+      {r.mode === "live" && !!r.steps?.length && <RunOrders key={`orders:${r.id}`} run={r} />}
       {r.state === "done" && r.output != null && <RunOutput key={r.id} run={r} />}
       {over(r.state) ? <AnotherTrial key={`another-trial:${r.id}`} run={r} /> : <Stop id={r.id} />}
       <RunOrigin run={r} names={names} />
@@ -109,8 +109,8 @@ function ResultContent({ run }: { run: WorkflowRunView }) {
   const check = hasAgentResult(run);
   const access = useRun(check ? run.id : undefined);
   if (check && access.error) return <ErrorNote error={access.error} />;
-  if (check && !access.data) return <Waiting rows={2} />;
-  return <Code value={check ? access.data?.output : run.output} tall />;
+  const current = check ? access.data : run;
+  return current ? <RunResult run={current} /> : <Waiting rows={2} />;
 }
 
 function Stop({ id }: { id: string }) {

@@ -18,7 +18,12 @@ export default function ReceiptPanel({ id }: PanelProps) {
         {(r) => (
           <div className="flex flex-col gap-5">
             <div>
-              <p className="text-read font-medium">{said(r.summary)}</p>
+              <p className="text-read font-medium">
+                {r.tool === "content.generate" ? t("Media order") : said(r.summary)}
+              </p>
+              {r.tool === "content.generate" && isRecord(r.request) && words(r.request.prompt) && (
+                <p className="whitespace-pre-wrap wrap-anywhere">{words(r.request.prompt)}</p>
+              )}
               <p className="mt-1 flex items-center gap-3 text-sm text-mute">
                 <StateLabel state={r.state} />
                 <Time at={r.updated_at} />
@@ -28,21 +33,25 @@ export default function ReceiptPanel({ id }: PanelProps) {
             <Facts
               rows={[
                 [t("Started"), full(r.created_at)],
-                [t("Done with"), r.tool],
+                [t("Done with"), r.tool !== "content.generate" && r.tool],
                 [t("Tries"), r.attempts],
                 [t("Problem"), said(r.error)],
               ]}
             />
             {r.tool === "content.generate" && r.key.startsWith("content-gen:") && (
-              <ReceiptPrice receipt={id} id={r.key.slice("content-gen:".length)} />
+              <ReceiptPrice receipt={r} id={r.key.slice("content-gen:".length)} />
             )}
             {["mail.send", "gmail.send", "outlook.send"].includes(r.tool) ? (
               <MailDetails receipt={r} />
+            ) : r.tool === "content.generate" ? (
+              <details>
+                <summary className="cursor-pointer text-sm">{t("Technical details")}</summary>
+                <p>{said(r.summary)}</p>
+                <Facts rows={[[t("Tool"), r.tool]]} />
+                <Details receipt={r} />
+              </details>
             ) : (
-              <>
-                <Detail title={t("What was sent")} value={r.request} />
-                <Detail title={t("What came back")} value={r.response} />
-              </>
+              <Details receipt={r} />
             )}
           </div>
         )}
@@ -102,6 +111,15 @@ function MailDetails({ receipt: { request, state } }: { receipt: Receipt }) {
         ]}
       />
     </section>
+  );
+}
+
+function Details({ receipt: r }: { receipt: Receipt }) {
+  return (
+    <>
+      <Detail title={t("What was sent")} value={r.request} />
+      <Detail title={t("What came back")} value={r.response} />
+    </>
   );
 }
 

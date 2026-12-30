@@ -1,4 +1,9 @@
 export const spendHi = {
+  "No charge recorded.": "कोई शुल्क दर्ज नहीं है।",
+  "No charge recorded. This order is no longer pending.": "कोई शुल्क दर्ज नहीं है। यह ऑर्डर अब लंबित नहीं है।",
+  "Check the provider’s bill for the final cost.": "अंतिम खर्च के लिए प्रदाता का बिल जाँचें।",
+  "Check the provider’s bill before ordering again.": "दोबारा ऑर्डर देने से पहले प्रदाता का बिल जाँचें।",
+  "Check the provider for a result before ordering again.": "दोबारा ऑर्डर देने से पहले प्रदाता से नतीजा जाँचें।",
   "In line. The provider has not received this order yet.": "कतार में है। प्रदाता को यह ऑर्डर अभी नहीं मिला है।",
   "Charged {amount}": "लिया गया शुल्क {amount}",
   "Recorded {amount}": "दर्ज शुल्क {amount}",

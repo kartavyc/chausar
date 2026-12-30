@@ -1,7 +1,8 @@
 import { Mail, MessageSquare } from "lucide-react";
 import type { Approval, Shown } from "@/contracts";
 import { t } from "@/i18n";
-import { StateIcon } from "@/kit";
+import { StateIcon, money } from "@/kit";
+import { makesMedia } from "../workflow-media/fields";
 import { ShownItem, ShownList } from "./shown";
 import { McpBatchReview, mcpBatch } from "./mcp-batch";
 
@@ -74,6 +75,27 @@ const header = (line: Shown) => !line.written && fields.includes(line.label);
 export function EmailReview({ approval, all }: { approval: Approval; all?: boolean }) {
   const kind = emailKind(approval);
   const lines = approval.facts.shown ?? [];
+  if (makesMedia(approval.tool)) {
+    // Only omit an exact duplicate of the estimate above. Keep changed
+    // values, marked text, warnings and anything the caller wrote.
+    const amount = approval.facts.amount;
+    const price = amount
+      ? money(amount, { exact: true })
+      : approval.effect === "spend" && approval.state === "pending"
+        ? "Not known before it is made"
+        : undefined;
+    const review = lines.filter(
+      (row) =>
+        row.written ||
+        row.label !== "Price" ||
+        row.text !== price ||
+        row.display != null ||
+        row.before != null ||
+        row.warning != null ||
+        row.digest != null,
+    );
+    return <ShownList shown={review} all={all} tool={approval.tool} />;
+  }
   if (!kind) {
     const batch = mcpBatch(approval);
     return batch ? (

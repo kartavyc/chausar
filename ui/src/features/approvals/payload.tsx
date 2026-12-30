@@ -5,10 +5,11 @@
 import { useState } from "react";
 import type { Approval, OwnAct } from "@/contracts";
 import { t } from "@/i18n";
-import { Button, Field, Input, Textarea, cx, money, nice } from "@/kit";
+import { Button, Code, Field, Input, Textarea, cx, money, nice } from "@/kit";
 import { isMoney, show } from "@/kit/view";
 import { useWho } from "@/features/agents/use-agents";
 import { AgentRemovalReview } from "@/features/agents/removal-review";
+import { makesMedia } from "../workflow-media/fields";
 import { GrantAsked } from "@/features/permissions/grant";
 import { OWN, OwnRequest } from "./own-request";
 import { kindWord } from "./review-words";
@@ -57,7 +58,7 @@ export function Payload({ approval: a, all }: { approval: Approval; all?: boolea
   const parts = partsOf(a.input);
   const { subject, words } = shown.length ? { subject: undefined, words: [] } : parts;
   const rest = shown.length ? Object.entries(asRecord(a.input)) : parts.rest;
-  const price = a.facts.amount && money(a.facts.amount, { exact: true });
+  const price = a.facts.amount && money(a.facts.amount, { exact: true }) + " " + a.facts.amount.currency;
   const review = all || a.state === "pending";
   const grants = aboutPermission(a.tool);
   const permissionChange = aboutPermissionChange(a);
@@ -78,7 +79,7 @@ export function Payload({ approval: a, all }: { approval: Approval; all?: boolea
     <div className="flex flex-col gap-2">
       {a.state !== "pending" && price && (
         <p className="nums text-base font-semibold">
-          {price} {a.facts.amount?.currency}
+          {makesMedia(a.tool) ? t("Estimated {amount}", { amount: price }) : price}
         </p>
       )}
       {grants && !permissionChange && (
@@ -152,7 +153,10 @@ export function Rest({
   rest: [string, unknown][];
   all?: boolean;
 }) {
-  const [open, setOpen] = useState(Boolean(all));
+  // On media reviews, "all" expands the checked prompt and references.
+  // The original options are never a second approval or a receipt.
+  const media = makesMedia(a.tool);
+  const [open, setOpen] = useState(Boolean(all && !media));
   if (!rest.length) return null;
   const rows = a.facts.shown ?? [];
   const main: typeof rest = [];
@@ -175,7 +179,8 @@ export function Rest({
       typeof value === "string" &&
       value.startsWith("preview_") &&
       ["browser.pay", "browser.publish", "browser.send"].includes(a.tool);
-    if (!rows.length || (important && !checked && !preview)) main.push(entry);
+    if (media && ["confirm_cost", "expected_quote", "order_key"].includes(key)) extra.push(entry);
+    else if (!rows.length || (important && !checked && !preview)) main.push(entry);
     else extra.push(entry);
   }
   return (
@@ -183,7 +188,7 @@ export function Rest({
       {main.length > 0 && <Fields entries={main} tool={a.tool} />}
       {extra.length > 0 && (
         <div>
-          {!all && (
+          {(!all || media) && (
             <button
               type="button"
               className="rounded-sm text-sm text-fg2 underline decoration-line-strong underline-offset-2 hover:text-fg"
@@ -193,7 +198,9 @@ export function Rest({
               {open ? t("Hide details") : t("Technical details")}
             </button>
           )}
-          {(open || all) && <Fields entries={extra} tool={a.tool} technical />}
+          {media
+            ? open && <Code value={{ tool: a.tool, input: a.input }} />
+            : (open || all) && <Fields entries={extra} tool={a.tool} technical />}
         </div>
       )}
     </>

@@ -118,3 +118,28 @@ it("excludes a replaced quote from the order subtotal while retaining its review
   ])
     expect(changedQuote({ expected_quote: prior }, quote)).toBe(false);
 });
+
+it("a quoted service can be free, unpriced or estimated without a charge or permission", () => {
+  const step = {
+    kind: "tool",
+    state: "done",
+    input: { tool: "content.generate_quote", input: { ...input, confirm_cost: true, expected_quote: quote } },
+    output: quote,
+  } as WorkflowStepView;
+  const view = (changes: Partial<Quote>) =>
+    renderToStaticMarkup(<QuoteResult step={{ ...step, output: { ...quote, ...changes } }} />);
+  const unknown = view({ amount: null, basis: "The provider charges your account directly." });
+  expect(unknown).toContain("Price not known");
+  expect(unknown).toContain("No order placed");
+  expect(unknown).not.toMatch(/charges your account|confirm_cost|Paid|Estimated|Free/);
+  const free = view({ paid: false, estimate: false, amount: null, basis: "Free." });
+  expect(free.match(/Free/g)).toHaveLength(1);
+  expect(free).not.toMatch(/Estimated|Charged|credits/);
+  expect(view({ amount: { currency: "INR", minor: 156 } })).toContain("Estimated ₹1.56 INR");
+  expect(view({ amount: { currency: "USD", minor: -1 } })).toBe("");
+  expect(view({ paid: false })).toBe("");
+  expect(view({ provider: "" })).toBe("");
+  expect(recordedQuote({ ...step, state: "failed" })).toBeUndefined();
+  prefs.set({ ...initial, language: "hi" });
+  expect(view({ amount: null })).toContain("कीमत पता नहीं");
+});
