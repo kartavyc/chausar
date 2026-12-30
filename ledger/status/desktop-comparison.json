@@ -307,7 +307,7 @@
         "id": "OB-messaging-016",
         "status": "partial",
         "file": "ui/tests/e2e/decision-paired.spec.ts",
-        "note": "Paired screens can answer a question once and review a file or command across reconnects. The host clock sets the deadline. A private browser handoff opens the related conversation while control stays on the host. Tests use local notices. Physical push delivery and native phone notifications remain unverified."
+        "note": "Home and chat share question choices and drafts. Paired screens reconcile competing decisions, expiry and lost acknowledgements across reconnects. The host retains private browser control. Physical push delivery and native phone notifications remain unverified."
       },
       {
         "id": "OB-messaging-017",
@@ -1045,7 +1045,7 @@
         "id": "OB-communications-008",
         "status": "partial",
         "file": "ui/tests/e2e/inbox-mailbox-draft.spec.ts",
-        "note": "A thread holds the original reply and 20 named local drafts with separate files and Cc. IMAP checks covered explicitly copying reviewed attachments, reopening, replacing and discarding a draft, stale file versions and uncertain saves across restart. Live mailbox interoperability remains unverified."
+        "note": "Keep the original reply and 20 named drafts with separate files and Cc. Recover only the text after a file or sender changes. Local IMAP tests cover reviewed attachments, stale aliases, replacement, discard and uncertain saves across restarts. Other mail clients still need live verification."
       },
       {
         "id": "OB-communications-009",
@@ -1603,13 +1603,13 @@
         "id": "OB-onboarding-001",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "Choose English or Hindi, this computer, a saved host, an invitation or guided setup. Return to the intended document or an existing account after reload. Installing an app and checking again leaves the owner in control of connecting. Provisioning a real remote computer is unverified."
+        "note": "Choose a language, this computer, a saved host, an invitation or guided setup. After a restart, return to the selected plan without restoring consent. A sample customer request opens unsent and leaves existing drafts alone. Provisioning a real remote computer is unverified."
       },
       {
         "id": "OB-onboarding-002",
         "status": "partial",
         "file": "ui/tests/e2e/start-resume.spec.ts",
-        "note": "The setup guide in English and Hindi separates installation, model choice, testing and saving. A local test restores the chosen model after reload and retries saving without repeating a paid test. Hosted models and live downloads remain unverified."
+        "note": "The English and Hindi setup guide separates installation, testing and saving. Recover a missing or retired model, resume after an interruption and confirm the saved default without repeating a paid test. Live sign-in, model replies and downloads remain unverified."
       },
       {
         "id": "OB-onboarding-003",
@@ -2464,7 +2464,7 @@
         "name": "Generate media using selected providers",
         "status": "partial",
         "file": "crates/content/tests/generation.rs",
-        "note": "An accepted generation can resume checks by its original receipt. Local tests cover a stop during submission, a restart, two simultaneous resumes, a changed account and a moved workspace. No paid provider was contacted.",
+        "note": "Recover a paid workflow order after a lost reply without submitting another order. Tests separate runs and loop iterations, preserve explicit order keys and check the original receipt after a restart. Older unkeyed orders cannot be matched automatically. No paid provider was contacted.",
         "upstream": [
           "packages/adapters/src/media/media-generation-factory.ts"
         ]
