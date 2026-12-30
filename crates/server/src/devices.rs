@@ -75,43 +75,62 @@ fn new_token() -> String {
     format!("cd_{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random_bytes::<32>()))
 }
 
-/// Live sockets per device, so a revoke can close them.
+#[derive(Default)]
+struct Connections {
+    open: Vec<(u64, CancellationToken)>,
+    disconnected_at: Option<i64>,
+}
+
+/// Live connections per device, so a revoke can close them. Keep just the last
+/// observed disconnect in memory. A server restart cannot date a lost socket.
 #[derive(Default)]
 pub struct Sessions {
-    live: Mutex<HashMap<String, Vec<(u64, CancellationToken)>>>,
+    live: Mutex<HashMap<String, Connections>>,
     next: std::sync::atomic::AtomicU64,
 }
 impl Sessions {
     pub fn open(&self, device: &str) -> (u64, CancellationToken) {
         let id = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let t = CancellationToken::new();
-        self.live
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .entry(device.into())
-            .or_default()
-            .push((id, t.clone()));
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let connections = live.entry(device.into()).or_default();
+        connections.disconnected_at = None;
+        connections.open.push((id, t.clone()));
         (id, t)
     }
     pub fn close(&self, device: &str, id: u64) {
-        let mut g = self.live.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(v) = g.get_mut(device) {
-            v.retain(|(i, _)| *i != id);
-            if v.is_empty() {
-                g.remove(device);
+        self.close_at(device, id, None);
+    }
+    pub(crate) fn close_at(&self, device: &str, id: u64, at: Option<i64>) {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(connections) = live.get_mut(device) else { return };
+        let Some(index) = connections.open.iter().position(|(i, _)| *i == id) else { return };
+        connections.open.swap_remove(index);
+        if connections.open.is_empty() {
+            if at.is_some() {
+                connections.disconnected_at = at;
+            } else {
+                live.remove(device);
             }
         }
     }
+    pub fn presence(&self, device: &str) -> (usize, Option<i64>) {
+        self.live
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(device)
+            .map_or((0, None), |c| (c.open.len(), c.disconnected_at))
+    }
     /// Close every socket of this device now. Returns how many were open.
     pub fn drop_device(&self, device: &str) -> usize {
-        let v = self.live.lock().unwrap_or_else(|p| p.into_inner()).remove(device).unwrap_or_default();
+        let v = self.live.lock().unwrap_or_else(|p| p.into_inner()).remove(device).unwrap_or_default().open;
         for (_, t) in &v {
             t.cancel();
         }
         v.len()
     }
     pub fn count(&self, device: &str) -> usize {
-        self.live.lock().unwrap_or_else(|p| p.into_inner()).get(device).map_or(0, Vec::len)
+        self.presence(device).0
     }
 }
 

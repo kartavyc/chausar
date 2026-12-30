@@ -703,7 +703,7 @@ async fn socket(app: App, socket: WebSocket, remote: bool, tls: bool) {
         f.abort();
     }
     if let (Some(d), Some(s), Some((id, _))) = (&device, &sessions, &session) {
-        s.close(d, *id);
+        s.close_at(d, *id, Some(app.k.now()));
     }
     writer.abort();
 }

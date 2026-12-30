@@ -12,12 +12,15 @@ const state = vi.hoisted(() => ({
   failed: false,
   empty: false,
   read: vi.fn(),
+  restart: false,
+  legacy: false,
 }));
 vi.mock("@/engine", () => ({
   useCurrentServer: () => ({ id: "local" }),
   useWorkspace: () => ({ id: "shop", name: "Paper shop" }),
   useStatus: () => ({ state: state.online ? "online" : "offline" }),
   useHas: () => state.available,
+  useEvents: vi.fn(),
   useOp: (op: string, input: unknown, options: unknown) => {
     if (op === "people.me") return { data: { host_owner: state.host } };
     state.read(op, input, options);
@@ -34,6 +37,17 @@ vi.mock("@/engine", () => ({
                 device_id: "dev_44556677",
                 invitation: "Workshop",
                 connected: true,
+                last_seen_at: 40,
+                current: [
+                  {
+                    work: { agent_id: "agt_00112233", state: "waiting", file: "requested", updated_at: 1233 },
+                    requests: 6,
+                  },
+                  {
+                    work: { agent_id: "helper", state: "queued", file: null, updated_at: 1232 },
+                    requests: 1,
+                  },
+                ],
                 work: [
                   { agent_id: "agt_00112233", state: "waiting", file: "requested", updated_at: 1233 },
                   { agent_id: "b", state: "ended", file: "submitted", updated_at: 1232 },
@@ -46,6 +60,21 @@ vi.mock("@/engine", () => ({
                 device_id: "dev_00112233",
                 name: "Fake host",
                 connected: false,
+                last_seen_at: 100,
+                disconnected_at: state.restart ? null : 1020,
+                older: { device_id: "dev_00112233", at: 1220, key: "opaque-tie" },
+                current: state.legacy
+                  ? undefined
+                  : [
+                      {
+                        work: { agent_id: "agt_aa123456", state: "active", file: null, updated_at: 1231 },
+                        requests: 1,
+                      },
+                      {
+                        work: { agent_id: "d", state: "stale", file: "expired", updated_at: 1230 },
+                        requests: 1,
+                      },
+                    ],
                 more: true,
                 work: [
                   { agent_id: "agt_aa123456", state: "active", file: null, updated_at: 1231 },
@@ -65,6 +94,7 @@ vi.mock("@/features/agents/use-agents", () => ({
       [
         { id: "agt_00112233", name: "Mira", state: "active", role: "Orders" },
         { id: "b", name: "Sana" },
+        { id: "helper", name: "Rina" },
         { id: "agt_aa123456", name: "Mohan", state: "active" },
         { id: "d", name: "Wrong workspace", workspace_id: "elsewhere" },
         { id: "e", name: "/private/path" },
@@ -96,6 +126,8 @@ beforeEach(() => {
     fresh: true,
     failed: false,
     empty: false,
+    restart: false,
+    legacy: false,
   });
   state.read.mockClear();
   prefs.set({ ...original, language: "en" });
@@ -106,15 +138,25 @@ it("keeps the device connection separate from the agent's work in both languages
   const html = render();
   expect(state.read).toHaveBeenCalledWith(
     "computer.client_activity",
-    { before: undefined },
+    { before: undefined, history: undefined },
     expect.objectContaining({
-      every: 30000,
+      every: 15000,
       topics: expect.arrayContaining(["devices", "runs", "messages"]),
     }),
   );
   expect(html).toContain('aria-label="Work from linked devices"');
   expect(html).toContain('aria-label="Refresh linked device activity"');
   expect(html).toContain("Paper shop");
+  expect(html.indexOf("Device 00112233")).toBeLessThan(html.indexOf("Workshop"));
+  expect(html).toContain("Updated <time>1231</time>");
+  expect(html).toContain("give them no control of linked devices");
+  expect(html).toContain("Working on the server");
+  expect(html).toContain("Older activity");
+  expect(html).not.toContain("opaque-tie");
+  expect(html).toMatch(/Disconnected from this server.*<time>1020<\/time>/);
+  expect(html).not.toContain("Last seen");
+  expect(html).toMatch(/6 requests.*Waiting.*Rina.*In line.*Recent activity/);
+  expect(html.match(/Asked for one local file/g)).toHaveLength(1);
   expect(html).toMatch(
     /Workshop.*Device 44556677.*Connected to this server.*Mira.*Asked for one local file.*Waiting.*Sana.*One local file submitted.*Ended/,
   );
@@ -127,6 +169,10 @@ it("keeps the device connection separate from the agent's work in both languages
   const hindi = render();
   expect(hindi).toContain("जुड़े डिवाइसों से आया काम");
   expect(hindi).toContain("डिवाइस 00112233");
+  expect(hindi).toContain("सर्वर पर काम जारी है");
+  expect(hindi).toContain("6 अनुरोध");
+  expect(hindi).toContain("पुरानी गतिविधि");
+  expect(hindi).toContain("डिवाइस का नियंत्रण नहीं मिलता");
   expect(hindi).toContain("डिवाइस की एक फ़ाइल माँगी");
   expect(hindi).toContain("इस सर्वर से कनेक्शन नहीं है");
   expect(hindi).not.toMatch(/Linked devices|No recent update|Working|Direct chat|Expired/);
@@ -168,4 +214,18 @@ it("hides cached data on disconnect, lost rights, older engines and failed reads
   state.failed = false;
   state.empty = true;
   expect(render()).toContain("No devices linked to this workspace.");
+});
+
+it("labels the last authentication separately when the server did not witness a disconnect", () => {
+  state.restart = true;
+  expect(render()).toMatch(/Disconnected from this server · Last seen <time>100<\/time>/);
+  prefs.set({ ...original, language: "hi" });
+  expect(render()).toContain("आख़िरी बार दिखा <time>100</time>");
+});
+
+it("can read a five-row report from an older server without duplicating an active agent", () => {
+  state.legacy = true;
+  const html = render();
+  expect(html.match(/Mohan \(agent\)/g)).toHaveLength(1);
+  expect(html).toContain("No recent update");
 });

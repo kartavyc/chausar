@@ -1,10 +1,11 @@
 export const hi = {
   "Work from linked devices": "जुड़े डिवाइसों से आया काम",
   "Refresh linked device activity": "जुड़े डिवाइसों की गतिविधि फिर से देखें",
-  "Direct chat requests updated in this workspace in the last 30 days. This shows work on the server and requests for local files. It does not track desktop activity.":
-    "इस कार्यक्षेत्र में सीधी चैट के वे अनुरोध जो पिछले 30 दिनों में अपडेट हुए हैं। इस रिपोर्ट में सर्वर पर हुआ काम और डिवाइस की फ़ाइलों के अनुरोध दिखते हैं। यह डेस्कटॉप की गतिविधि पर नज़र नहीं रखती।",
-  "Match the device ID in Phones and computers. Open work shows no recent update after 10 minutes.":
-    "फ़ोन और कंप्यूटर में डिवाइस की आईडी मिलाएँ। अधूरे काम में 10 मिनट तक बदलाव न होने पर हाल का कोई अपडेट नहीं दिखता।",
+  "Last 30 days. Agents work on the server. Chat and file requests give them no control of linked devices.":
+    "पिछले 30 दिन। एजेंट सर्वर पर काम करते हैं। चैट या फ़ाइल के अनुरोध से उन्हें जुड़े डिवाइस का नियंत्रण नहीं मिलता।",
+  "Working on the server": "सर्वर पर काम जारी है",
+  "Open requests": "अधूरे अनुरोध",
+  "No older requests.": "कोई पुराना अनुरोध नहीं है।",
   "No recent update": "हाल में कोई अपडेट नहीं",
   "Asked for one local file": "डिवाइस की एक फ़ाइल माँगी",
   "One local file submitted": "डिवाइस की एक फ़ाइल भेजी गई",
@@ -19,7 +20,6 @@ export const hi = {
   "No direct chat activity to show.": "दिखाने के लिए सीधी चैट की कोई गतिविधि नहीं है।",
   "Previous devices": "पिछले डिवाइस",
   "More devices": "और डिवाइस",
-  "Showing five requests, with open work first.": "पाँच अनुरोध दिख रहे हैं। पहले वे हैं जिनका काम अभी बाकी है।",
   "Period key": "बिंदु की कुंजी",
   "Ask about one window": "एक विंडो के बारे में पूछें",
   "Review window again": "विंडो फिर से जाँचें",

@@ -5,7 +5,7 @@ use super::Run;
 use super::write::Writer;
 use crate::plan::free::Programs;
 use crate::types::Part;
-use chausar_kernel::Kernel;
+use chausar_kernel::{Kernel, Ms};
 use chausar_providers::runtime::{Input, Steering};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -66,6 +66,7 @@ pub(crate) enum SteeringStatus {
 }
 
 struct Turn {
+    heard_at: Option<Ms>,
     number: u32,
     provider: Option<String>,
     cancel: CancellationToken,
@@ -135,6 +136,19 @@ impl Live {
             d.cancel.cancel();
         }
     }
+    pub(crate) fn is_driving(&self, run: &str) -> bool {
+        lock(&self.driven).get(run).is_some_and(|d| !d.cancel.is_cancelled())
+    }
+    /// The same runtime events that reset the silence timeout. Polling, a
+    /// previous turn or a cancelled provider cannot keep a request fresh.
+    pub(super) fn heard(&self, run: &Run, at: Ms) {
+        if let Some(t) = lock(&self.turns).get_mut(&run.id).filter(|t| t.number == run.turn) {
+            t.heard_at = Some(at);
+        }
+    }
+    pub(crate) fn heard_at(&self, run: &str, turn: u32) -> Option<Ms> {
+        lock(&self.turns).get(run).filter(|t| t.number == turn && !t.cancel.is_cancelled())?.heard_at
+    }
     pub fn driving(&self) -> Vec<String> {
         lock(&self.driven).keys().cloned().collect()
     }
@@ -148,8 +162,10 @@ impl Live {
     ) {
         let (number, pushed, items) = (run.turn, vec![], 0);
         let provider = writer.provider();
-        lock(&self.turns)
-            .insert(run.id.clone(), Turn { number, provider, cancel, steer, writer, pushed, items });
+        lock(&self.turns).insert(
+            run.id.clone(),
+            Turn { heard_at: None, number, provider, cancel, steer, writer, pushed, items },
+        );
     }
     pub(super) fn provider(&self, run: &Run) -> Option<String> {
         lock(&self.turns).get(&run.id).filter(|t| t.number == run.turn)?.provider.clone()

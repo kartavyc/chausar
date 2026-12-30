@@ -6,6 +6,7 @@ use axum::{
     extract::{ConnectInfo, State},
 };
 use chausar_kernel::{Actor, Autonomy, Clock, Ctx, DAY, MINUTE, Reach, Role, testkit};
+use chausar_providers::runtime::TurnEvent;
 use chausar_providers::testkit::{Scripted, Step, answer, call};
 use chausar_server::{App, ConnectionGuard, Gate, ServerModule, devices, guard::RateLimit};
 use common::*;
@@ -153,6 +154,9 @@ async fn two_clients_real_work_restart_scope_and_privacy() {
     assert_eq!(client(&report, &a)["connected"], false);
     assert_eq!(client(&report, &a)["work"][0]["file"], "submitted");
     assert_eq!(client(&report, &b)["work"][0]["state"], "stopped");
+    assert_eq!(client(&report, &b)["current"], json!([]));
+    assert!(client(&report, &b)["disconnected_at"].is_null());
+    assert_eq!(client(&report, &b)["last_seen_at"], testkit::START);
     let other = id(&d.ok("workspaces.create", json!({"kind":"business","name":"Other shop"})).await);
     let elsewhere = d.k.ctx(Actor::Owner, Some(&other));
     assert_eq!(elsewhere.call(REPORT, json!({})).await.unwrap()["clients"], json!([]));
@@ -265,5 +269,137 @@ async fn an_open_request_survives_busier_chats_and_each_page_rechecks_grants() {
     assert!(clients.iter().all(|a| a["device_id"] != last[0]["device_id"]));
     d.ok("devices.revoke", json!({"id":last[0]["device_id"]})).await;
     assert_eq!(d.ok(REPORT, before).await["clients"], json!([]));
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_connection_sets_the_disconnect_time_and_only_runtime_progress_renews_work() {
+    let d = desk(None).await;
+    let (device, member, link) = pair(&d, "member", Some("Counter")).await;
+    let second = ConnectionGuard::track(&d.k, &device, Some(&member.actor)).unwrap();
+    let chat = d.chat().await;
+    let part = |word: &str| Step::Emit(TurnEvent::Text { item: word.into(), text: word.into(), last: false });
+    d.brain.then([part("Opening"), Step::AwaitSteer, part("Continuing"), Step::Hang]);
+    let run = send(&member, &chat).await;
+    // Wait for a saved piece of runtime output before moving the engine clock.
+    let observed = |word: &'static str| {
+        let k = d.k.clone();
+        let run = run.clone();
+        testkit::eventually(word, move || {
+            k.db()
+                .read(|db| {
+                    Ok(db
+                        .prepare(
+                            "SELECT 1 FROM messages m JOIN message_parts p ON m.id=p.message_id
+                             WHERE m.run_id=? AND p.body->>'$.text'=?",
+                        )?
+                        .exists([run.as_str(), word])?)
+                })
+                .unwrap()
+        })
+    };
+    observed("Opening").await;
+    drop(link);
+    d.clock.advance(9 * MINUTE);
+    let report = d.ok(REPORT, json!({})).await;
+    let desk = client(&report, &device);
+    assert_eq!(desk["connected"], true);
+    assert_eq!(desk["disconnected_at"], Value::Null);
+    assert_eq!(desk["current"][0]["work"]["updated_at"], testkit::START);
+    let correction = member
+        .call(
+            "messages.send",
+            json!({
+                "conversation_id":chat,"mode":"steer","text":"Private addition"
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(correction["delivery"], "steered");
+    observed("Continuing").await;
+    drop(second);
+    d.clock.advance(MINUTE);
+    let report = d.ok(REPORT, json!({})).await;
+    let desk = client(&report, &device);
+    assert_eq!(desk["connected"], false);
+    assert_eq!(desk["disconnected_at"], testkit::START + 9 * MINUTE);
+    assert_eq!(desk["last_seen_at"], testkit::START);
+    assert_eq!(desk["current"][0]["work"]["state"], "active");
+    assert_eq!(desk["current"][0]["work"]["updated_at"], testkit::START + 9 * MINUTE);
+    assert!(!desk.to_string().contains("Continuing"));
+
+    let next = ConnectionGuard::track(&d.k, &device, Some(&member.actor)).unwrap();
+    d.clock.advance(9 * MINUTE);
+    let report = d.ok(REPORT, json!({})).await;
+    let desk = client(&report, &device);
+    assert!(desk["disconnected_at"].is_null());
+    assert_eq!(desk["current"][0]["work"]["state"], "stale");
+    d.ok("runs.stop", json!({"id":run})).await;
+    assert_eq!(client(&d.ok(REPORT, json!({})).await, &device)["current"], json!([]));
+    drop(next);
+    d.k.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn all_open_agents_stay_visible_through_tied_history_and_revocation() {
+    let d = desk(None).await;
+    let (device, member, _link) = pair(&d, "member", Some("Studio")).await;
+    let (another, other, _other_link) = pair(&d, "member", Some("Studio")).await;
+    let mut expected = Vec::new();
+    // All six have the same time. An offset or a timestamp alone loses rows
+    // when more work finishes between the two page reads.
+    for index in 0..6 {
+        let agent = d.agent(&format!("Sample {index}")).await;
+        let chat = id(&d.ok("conversations.create", json!({"agent_ids":[agent]})).await);
+        let run = send(&member, &chat).await;
+        d.until(&run, "done").await;
+        expected.push(agent);
+    }
+    let lead = id(&d.lead().await);
+    let helper = d.agent("Samples").await;
+    let (question, _) = file_request(&d, &member, &helper).await;
+    let mut runs = vec![];
+    for _ in 0..6 {
+        d.clock.advance(10);
+        d.brain.then([Step::Hang]);
+        let run = send(&member, &d.chat().await).await;
+        testkit::eventually("running on the server", || d.brain.seen().iter().any(|s| s.run_id == run)).await;
+        runs.push(run);
+    }
+    let other_run = send(&other, &d.chat().await).await;
+    d.until(&other_run, "done").await;
+    let report = d.ok(REPORT, json!({})).await;
+    let first = client(&report, &device);
+    assert_eq!(first["work"].as_array().unwrap().len(), 5);
+    assert_eq!(first["current"].as_array().unwrap().len(), 2);
+    assert_eq!(first["current"][0]["requests"], 6);
+    assert_eq!(first["current"][0]["work"]["agent_id"], lead);
+    assert_eq!(first["current"][1]["work"]["agent_id"], helper);
+    assert_eq!(first["current"][1]["work"]["file"], "requested");
+    let page = d.ok(REPORT, json!({"history":first["older"]})).await;
+    let older = client(&page, &device);
+    assert_eq!(older["current"], first["current"]);
+    assert_eq!(older["work"].as_array().unwrap().len(), 5);
+    assert_eq!(client(&page, &another), client(&report, &another));
+    let next = json!({"history":older["older"]});
+    assert!(!next.to_string().contains("run_"));
+    d.ok("runs.stop", json!({"id":runs.pop().unwrap()})).await;
+    let page = d.ok(REPORT, next.clone()).await;
+    let last = client(&page, &device);
+    assert_eq!(last["current"][0]["requests"], 5);
+    assert!(last["older"].is_null());
+    let mut actual: Vec<_> = [older, last]
+        .into_iter()
+        .flat_map(|page| page["work"].as_array().unwrap())
+        .map(|work| text(work, "agent_id"))
+        .collect();
+    actual.sort();
+    expected.sort();
+    assert_eq!(actual, expected);
+    for run in runs.into_iter().chain([question]) {
+        d.ok("runs.stop", json!({"id":run})).await;
+    }
+    d.ok("devices.revoke", json!({"id":device})).await;
+    assert!(!d.ok(REPORT, next).await.to_string().contains(&device));
     d.k.shutdown().await;
 }

@@ -723,6 +723,7 @@ pub async fn take(k: &Kernel, live: &Arc<Live>, run: Run, cancel: &CancellationT
                 }
                 Some(e) = seen.recv() => {
                     heard = Instant::now();
+                    live.heard(&t.run, k.now());
                     let late = turn_cancel.is_cancelled() && !t.holds()?;
                     let money = matches!(e, TurnEvent::Usage(_));
                     match t.receive(e, &s, &told, late) {

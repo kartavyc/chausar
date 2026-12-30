@@ -8,14 +8,16 @@ pub struct ConnectionGuard {
     sessions: Arc<Sessions>,
     device: String,
     id: u64,
+    admitted: Option<chausar_kernel::Clock>,
     stop: tokio_util::sync::CancellationToken,
 }
 
 impl ConnectionGuard {
     /// Register before rechecking the grant so a concurrent disconnect cannot miss this request.
     pub fn track(k: &Kernel, device: &str, actor: Option<&Actor>) -> Result<Self> {
-        let guard = watch(k, device)?;
+        let mut guard = watch(k, device)?;
         guard.check(k, actor)?;
+        guard.admitted = Some(k.clock().clone());
         Ok(guard)
     }
 
@@ -38,7 +40,7 @@ impl ConnectionGuard {
 
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
-        self.sessions.close(&self.device, self.id);
+        self.sessions.close_at(&self.device, self.id, self.admitted.as_ref().map(|clock| clock.now()));
     }
 }
 
@@ -69,7 +71,7 @@ pub(crate) fn watch(k: &Kernel, id: &str) -> Result<ConnectionGuard> {
         .ext::<Sessions>()
         .ok_or_else(|| Error::new(Code::AuthRequired, "This device was disconnected by the owner."))?;
     let (index, stop) = sessions.open(id);
-    Ok(ConnectionGuard { sessions, device: id.to_owned(), id: index, stop })
+    Ok(ConnectionGuard { sessions, device: id.to_owned(), id: index, admitted: None, stop })
 }
 
 pub(crate) fn track(k: &Kernel, device: &str) -> Result<ConnectionGuard> {
